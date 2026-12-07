@@ -81,6 +81,38 @@ struct CropGeometryTests {
         #expect(wide > 1.0)
     }
 
+    @Test("CropGeometry.markupTransform が回転・反転・傾き・クロップで正確な座標変換と逆変換ラウンドトリップを行う")
+    func markupTransformMappingAndInverseRoundTrip() {
+        let sourceSize = CGSize(width: 400, height: 200)
+        let canvasSize = CGSize(width: 100, height: 200)
+        let crop = CropGeometry(
+            normalizedRect: CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5),
+            straightenDegrees: 0,
+            rotationQuarterTurns: 1,
+            isFlippedHorizontally: true
+        )
+
+        let forward = crop.markupTransform(from: sourceSize, toCanvasSize: canvasSize)
+        // 元画像の右上 (400, 0) -> 反時計回り90°で左上 (0, 0) -> 左右反転で右上 (200, 0) -> 右上クロップ後の右上 (100, 0)
+        let mapped = CGPoint(x: 400, y: 0).applying(forward)
+        #expect(abs(mapped.x - 100) < 0.001)
+        #expect(abs(mapped.y - 0) < 0.001)
+
+        // 傾きありの複合変換でも順変換→逆変換で元座標へ完全復帰する
+        let complexCrop = CropGeometry(
+            normalizedRect: CGRect(x: 0.15, y: 0.2, width: 0.6, height: 0.5),
+            straightenDegrees: -14.5,
+            rotationQuarterTurns: 3,
+            isFlippedHorizontally: true
+        )
+        let t = complexCrop.markupTransform(from: sourceSize, toCanvasSize: CGSize(width: 300, height: 250))
+        let inv = t.inverted()
+        let pt = CGPoint(x: 123, y: 77)
+        let roundTripped = pt.applying(t).applying(inv)
+        #expect(abs(roundTripped.x - pt.x) < 0.001)
+        #expect(abs(roundTripped.y - pt.y) < 0.001)
+    }
+
     @Test("全アスペクト比プリセットの向き別タイトルと比率が正しい")
     func aspectRatioTitlesAndValues() {
         #expect(AspectRatioPreset.free.supportsOrientationToggle == false)
@@ -408,6 +440,68 @@ struct ImageRenderEngineTests {
         // 無編集・向き正規化済み・リサイズ不要時は元画像をそのまま返すファストパス
         let passthrough = ImageRenderEngine.shared.render(source: small, state: .initial)
         #expect(passthrough === small)
+    }
+
+    @Test("マークアップ後に90°回転・クロップしてもマークアップが写真に追従する")
+    func markupFollowsRotationAndCrop() {
+        let white = makeSolidImage(width: 400, height: 400, color: .white)
+
+        // 元画像座標 (100x100) の右上 (80, 20) に黒インクを配置
+        let ink = PKInk(.pen, color: .black)
+        let pts = [
+            PKStrokePoint(location: CGPoint(x: 75, y: 20), timeOffset: 0, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 85, y: 20), timeOffset: 0.1, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+        ]
+        let drawing = PKDrawing(strokes: [PKStroke(ink: ink, path: PKStrokePath(controlPoints: pts, creationDate: Date()))])
+
+        var state = PhotoEditState.initial
+        state.markupDrawingData = drawing.dataRepresentation()
+        state.markupReferenceSize = CGSize(width: 100, height: 100)
+        // 反時計回り90°回転 + 左上象限クロップ -> 元の右上 (80, 20) は回転後の左上 (80, 80) に来る
+        state.crop.rotationQuarterTurns = 1
+        state.crop.normalizedRect = CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
+
+        let rendered = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: true)!
+        #expect(Int(round(rendered.size.width)) == 200)
+        #expect(Int(round(rendered.size.height)) == 200)
+
+        let inkSpot = sampleRGBA(from: rendered, x: 80, y: 80)
+        #expect(inkSpot.r < 40 && inkSpot.g < 40 && inkSpot.b < 40)
+        let emptySpot = sampleRGBA(from: rendered, x: 160, y: 160)
+        #expect(emptySpot.r > 240 && emptySpot.g > 240 && emptySpot.b > 240)
+    }
+
+    @Test("回転・反転・クロップ後のキャンバスで描いたマークアップが逆変換経由で正しい位置に合成される")
+    func markupDrawnInCroppedCanvasRoundTripsCorrectly() {
+        let white = makeSolidImage(width: 400, height: 400, color: .white)
+        let crop = CropGeometry(
+            normalizedRect: CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5),
+            straightenDegrees: 0,
+            rotationQuarterTurns: 1,
+            isFlippedHorizontally: true
+        )
+
+        // クロップ後の 100x100 キャンバス中央 (50, 50) に描いたストロークを元画像座標へ逆変換
+        let ink = PKInk(.pen, color: .black)
+        let pts = [
+            PKStrokePoint(location: CGPoint(x: 42, y: 50), timeOffset: 0, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 58, y: 50), timeOffset: 0.1, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+        ]
+        let canvasDrawing = PKDrawing(strokes: [PKStroke(ink: ink, path: PKStrokePath(controlPoints: pts, creationDate: Date()))])
+
+        let sourceRef = CGSize(width: 400, height: 400)
+        let forward = crop.markupTransform(from: sourceRef, toCanvasSize: CGSize(width: 100, height: 100))
+        let untransformed = canvasDrawing.transformed(using: forward.inverted())
+
+        var state = PhotoEditState.initial
+        state.crop = crop
+        state.markupDrawingData = untransformed.dataRepresentation()
+        state.markupReferenceSize = sourceRef
+
+        let rendered = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: true)!
+        // 200x200 のクロップ結果の中央 (100, 100) に黒インクが一致すること
+        let center = sampleRGBA(from: rendered, x: 100, y: 100)
+        #expect(center.r < 40 && center.g < 40 && center.b < 40)
     }
 }
 #endif

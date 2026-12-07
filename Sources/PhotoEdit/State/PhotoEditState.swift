@@ -53,6 +53,58 @@ public struct CropGeometry: Equatable, Codable, Sendable {
         let k = max(aspect, 1.0 / aspect)
         return CGFloat(cos(rad)) + CGFloat(sin(rad)) * k
     }
+
+    /// 元画像座標系（UIKit 左上原点・未回転・未クロップ）から、現在の幾何変換・クロップ適用後の
+    /// マークアップキャンバス座標系（UIKit 左上原点）へのアフィン変換行列。
+    /// 保存時はこの行列の `.inverted()` を掛けて元画像座標系へ戻す。
+    public func markupTransform(from sourceSize: CGSize, toCanvasSize canvasSize: CGSize) -> CGAffineTransform {
+        guard sourceSize.width > 0, sourceSize.height > 0,
+              canvasSize.width > 0, canvasSize.height > 0 else {
+            return .identity
+        }
+
+        let turns = ((rotationQuarterTurns % 4) + 4) % 4
+        let effSize = effectiveSize(for: sourceSize)
+
+        let tCenterIn = CGAffineTransform(translationX: -sourceSize.width / 2, y: -sourceSize.height / 2)
+        // UIKit はY軸下向きのため、反時計回り90°回転は負角
+        let tRotate90: CGAffineTransform = turns == 0
+            ? .identity
+            : CGAffineTransform(rotationAngle: CGFloat(-turns) * (.pi / 2))
+        let tFlip: CGAffineTransform = isFlippedHorizontally
+            ? CGAffineTransform(scaleX: -1, y: 1)
+            : .identity
+
+        let tStraighten: CGAffineTransform
+        if abs(straightenDegrees) > 0.001 {
+            let angle = CGFloat(straightenDegrees * .pi / 180.0)
+            let zoom = Self.straightenZoomScale(
+                degrees: straightenDegrees,
+                aspect: effSize.width / max(1, effSize.height)
+            )
+            tStraighten = CGAffineTransform(rotationAngle: angle)
+                .concatenating(CGAffineTransform(scaleX: zoom, y: zoom))
+        } else {
+            tStraighten = .identity
+        }
+
+        let tCenterOut = CGAffineTransform(translationX: effSize.width / 2, y: effSize.height / 2)
+
+        let cropX = normalizedRect.origin.x * effSize.width
+        let cropY = normalizedRect.origin.y * effSize.height
+        let cropW = max(1, normalizedRect.size.width * effSize.width)
+        let cropH = max(1, normalizedRect.size.height * effSize.height)
+        let tCropShift = CGAffineTransform(translationX: -cropX, y: -cropY)
+        let tToCanvas = CGAffineTransform(scaleX: canvasSize.width / cropW, y: canvasSize.height / cropH)
+
+        return tCenterIn
+            .concatenating(tRotate90)
+            .concatenating(tFlip)
+            .concatenating(tStraighten)
+            .concatenating(tCenterOut)
+            .concatenating(tCropShift)
+            .concatenating(tToCanvas)
+    }
 }
 
 /// 非破壊の編集状態レシピ
@@ -63,7 +115,7 @@ public struct PhotoEditState: Equatable, Codable, Sendable {
     public var filterIntensity: Double
     public var crop: CropGeometry
     public var markupDrawingData: Data?
-    /// マークアップ描画時のキャンバス基準サイズ（ポイント）
+    /// マークアップ描画の基準サイズ（元画像の未回転・未クロップ座標系）
     public var markupReferenceSize: CGSize?
 
     public static let initial = PhotoEditState()

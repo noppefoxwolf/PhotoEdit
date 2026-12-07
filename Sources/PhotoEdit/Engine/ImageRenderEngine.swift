@@ -120,12 +120,7 @@ public final class ImageRenderEngine: @unchecked Sendable {
             // 2. Filter Preset
             ciImage = applyFilter(to: ciImage, preset: state.filterPreset, intensity: state.filterIntensity / 100.0)
 
-            // 3. Geometry & Crop (applied BEFORE markup so markup matches final cropped orientation)
-            if applyGeometryAndCrop {
-                ciImage = applyGeometry(to: ciImage, crop: state.crop)
-            }
-
-            // 4. Markup (PKDrawing)
+            // 3. Markup (PKDrawing in untransformed source coordinates -> applied BEFORE geometry so rotate/flip/straighten/crop affect markup)
             if includeMarkup, let data = state.markupDrawingData,
                let drawing = try? PKDrawing(data: data),
                !drawing.strokes.isEmpty {
@@ -134,6 +129,11 @@ public final class ImageRenderEngine: @unchecked Sendable {
                     referenceSize: state.markupReferenceSize,
                     over: ciImage
                 )
+            }
+
+            // 4. Geometry & Crop
+            if applyGeometryAndCrop {
+                ciImage = applyGeometry(to: ciImage, crop: state.crop)
             }
 
             guard let cgImage = targetContext.createCGImage(ciImage, from: ciImage.extent) else {
