@@ -8,13 +8,55 @@ import PencilKit
 public final class ImageRenderEngine: @unchecked Sendable {
     public static let shared = ImageRenderEngine()
 
-    private let context: CIContext
+    /// インタラクティブ編集プレビュー用（軽量プロキシに対して高速に再描画）
+    private let previewContext: CIContext
+    /// フル解像度書き出し・プロキシ生成用（中間キャッシュを抑えてメモリスパイクを防止）
+    private let exportContext: CIContext
+
+    /// マークアップラスタライズ時の長辺上限ピクセル数（8K書き出し時のOOM防止）
+    private static let maxMarkupRasterDimension: CGFloat = 4096
 
     public init() {
-        self.context = CIContext(options: [
-            .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedSRGB) as Any,
+        let workingColorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB) as Any
+        self.previewContext = CIContext(options: [
+            .workingColorSpace: workingColorSpace,
             .cacheIntermediates: true,
         ])
+        self.exportContext = CIContext(options: [
+            .workingColorSpace: workingColorSpace,
+            .cacheIntermediates: false,
+            .allowLowPower: false,
+        ])
+    }
+
+    // MARK: - Preview Proxy Preparation
+
+    /// 編集プレビュー・サムネイル生成・オリジナル比較に使い回す軽量プロキシ画像を生成する
+    /// - Parameters:
+    ///   - source: 元画像
+    ///   - maxDimension: 長辺上限ピクセル数
+    /// - Returns: 向き正規化済み（`.up`, `scale == 1.0`）のプロキシ画像
+    public func makePreviewSource(from source: UIImage, maxDimension: CGFloat = 1400) -> UIImage {
+        let pixelSize = pixelDimensions(of: source)
+        let maxSide = max(pixelSize.width, pixelSize.height)
+        if source.imageOrientation == .up,
+           source.scale == 1.0,
+           (maxDimension <= 0 || maxSide <= maxDimension) {
+            return source
+        }
+
+        return autoreleasepool {
+            guard var ciImage = makeNormalizedCIImage(from: source) else {
+                return source
+            }
+            if maxDimension > 0 {
+                ciImage = downscale(ciImage, maxDimension: maxDimension)
+            }
+            guard let cgImage = exportContext.createCGImage(ciImage, from: ciImage.extent) else {
+                return source
+            }
+            return UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
+        }
     }
 
     // MARK: - Preview / Export
@@ -33,77 +75,180 @@ public final class ImageRenderEngine: @unchecked Sendable {
         includeMarkup: Bool = true,
         maxDimension: CGFloat? = nil
     ) -> UIImage? {
-        guard var ciImage = makeNormalizedCIImage(from: source) else { return nil }
+        render(
+            source: source,
+            state: state,
+            applyGeometryAndCrop: applyGeometryAndCrop,
+            includeMarkup: includeMarkup,
+            maxDimension: maxDimension,
+            usePreviewContext: maxDimension != nil
+        )
+    }
 
-        if let maxDimension, maxDimension > 0 {
-            let maxSide = max(ciImage.extent.width, ciImage.extent.height)
-            if maxSide > maxDimension {
-                let scale = maxDimension / maxSide
-                ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    /// コンテキスト種別を指定してレンダリングする（内部用）
+    internal func render(
+        source: UIImage,
+        state: PhotoEditState,
+        applyGeometryAndCrop: Bool,
+        includeMarkup: Bool,
+        maxDimension: CGFloat?,
+        usePreviewContext: Bool
+    ) -> UIImage? {
+        // 変更なし・リサイズ不要・向き正規化済みならそのまま返して不要な再レンダリングを回避
+        if !needsProcessing(
+            source: source,
+            state: state,
+            applyGeometryAndCrop: applyGeometryAndCrop,
+            includeMarkup: includeMarkup,
+            maxDimension: maxDimension
+        ) {
+            return source
+        }
+
+        let targetContext = usePreviewContext ? previewContext : exportContext
+
+        return autoreleasepool {
+            guard var ciImage = makeNormalizedCIImage(from: source) else { return nil }
+
+            if let maxDimension, maxDimension > 0 {
+                ciImage = downscale(ciImage, maxDimension: maxDimension)
             }
+
+            // 1. Adjustments
+            ciImage = applyAdjustments(to: ciImage, state: state)
+
+            // 2. Filter Preset
+            ciImage = applyFilter(to: ciImage, preset: state.filterPreset, intensity: state.filterIntensity / 100.0)
+
+            // 3. Geometry & Crop (applied BEFORE markup so markup matches final cropped orientation)
+            if applyGeometryAndCrop {
+                ciImage = applyGeometry(to: ciImage, crop: state.crop)
+            }
+
+            // 4. Markup (PKDrawing)
+            if includeMarkup, let data = state.markupDrawingData,
+               let drawing = try? PKDrawing(data: data),
+               !drawing.strokes.isEmpty {
+                ciImage = compositeMarkup(
+                    drawing: drawing,
+                    referenceSize: state.markupReferenceSize,
+                    over: ciImage
+                )
+            }
+
+            guard let cgImage = targetContext.createCGImage(ciImage, from: ciImage.extent) else {
+                return nil
+            }
+            return UIImage(cgImage: cgImage, scale: source.scale, orientation: .up)
         }
-
-        // 1. Adjustments
-        ciImage = applyAdjustments(to: ciImage, state: state)
-
-        // 2. Filter Preset
-        ciImage = applyFilter(to: ciImage, preset: state.filterPreset, intensity: state.filterIntensity / 100.0)
-
-        // 3. Geometry & Crop (applied BEFORE markup so markup matches final cropped orientation)
-        if applyGeometryAndCrop {
-            ciImage = applyGeometry(to: ciImage, crop: state.crop)
-        }
-
-        // 4. Markup (PKDrawing)
-        if includeMarkup, let data = state.markupDrawingData,
-           let drawing = try? PKDrawing(data: data),
-           !drawing.strokes.isEmpty {
-            ciImage = compositeMarkup(
-                drawing: drawing,
-                referenceSize: state.markupReferenceSize,
-                over: ciImage
-            )
-        }
-
-        guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else {
-            return nil
-        }
-        return UIImage(cgImage: cgImage, scale: source.scale, orientation: .up)
     }
 
     /// フィルタストリップ用の正方形サムネイルを一括生成する
     public func makeFilterThumbnails(from source: UIImage, size: CGFloat = 120) -> [FilterThumbnailItem] {
-        guard var base = makeNormalizedCIImage(from: source) else {
-            return FilterPreset.allCases.map { FilterThumbnailItem(preset: $0, thumbnail: nil) }
-        }
+        autoreleasepool {
+            guard var base = makeNormalizedCIImage(from: source) else {
+                return FilterPreset.allCases.map { FilterThumbnailItem(preset: $0, thumbnail: nil) }
+            }
 
-        let extent = base.extent
-        let minSide = min(extent.width, extent.height)
-        let cropRect = CGRect(
-            x: extent.midX - minSide / 2,
-            y: extent.midY - minSide / 2,
-            width: minSide,
-            height: minSide
-        )
-        base = base.cropped(to: cropRect)
-        let scale = size / max(1, minSide)
-        base = base.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let extent = base.extent
+            let minSide = min(extent.width, extent.height)
+            let cropRect = CGRect(
+                x: extent.midX - minSide / 2,
+                y: extent.midY - minSide / 2,
+                width: minSide,
+                height: minSide
+            )
+            base = base.cropped(to: cropRect)
+            base = base.transformed(
+                by: CGAffineTransform(translationX: -base.extent.origin.x, y: -base.extent.origin.y)
+            )
+            base = downscale(base, maxDimension: max(1, size))
 
-        return FilterPreset.allCases.map { preset in
-            let filtered = applyFilter(to: base, preset: preset, intensity: 1.0)
-            let cg = context.createCGImage(filtered, from: filtered.extent)
-            let img = cg.map { UIImage(cgImage: $0) }
-            return FilterThumbnailItem(preset: preset, thumbnail: img)
+            return FilterPreset.allCases.map { preset in
+                autoreleasepool {
+                    let filtered = applyFilter(to: base, preset: preset, intensity: 1.0)
+                    let cg = previewContext.createCGImage(filtered, from: filtered.extent)
+                    let img = cg.map { UIImage(cgImage: $0) }
+                    return FilterThumbnailItem(preset: preset, thumbnail: img)
+                }
+            }
         }
     }
 
-    // MARK: - Private Pipeline Steps
+    // MARK: - Private Pipeline Helpers
+
+    private func pixelDimensions(of image: UIImage) -> CGSize {
+        if let cg = image.cgImage {
+            return CGSize(width: cg.width, height: cg.height)
+        }
+        return CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    }
+
+    private func needsProcessing(
+        source: UIImage,
+        state: PhotoEditState,
+        applyGeometryAndCrop: Bool,
+        includeMarkup: Bool,
+        maxDimension: CGFloat?
+    ) -> Bool {
+        if source.imageOrientation != .up {
+            return true
+        }
+        if let maxDimension, maxDimension > 0 {
+            let px = pixelDimensions(of: source)
+            if max(px.width, px.height) > maxDimension {
+                return true
+            }
+        }
+        if AdjustmentKind.allCases.contains(where: { abs(state.effectiveAdjustment($0)) > 0.001 }) {
+            return true
+        }
+        if state.filterPreset != .original && state.filterIntensity > 0.001 {
+            return true
+        }
+        if applyGeometryAndCrop {
+            let crop = state.crop
+            if ((crop.rotationQuarterTurns % 4) + 4) % 4 != 0
+                || crop.isFlippedHorizontally
+                || abs(crop.straightenDegrees) > 0.001
+                || crop.normalizedRect != CGRect(x: 0, y: 0, width: 1, height: 1) {
+                return true
+            }
+        }
+        if includeMarkup, let data = state.markupDrawingData, !data.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    private func downscale(_ image: CIImage, maxDimension: CGFloat) -> CIImage {
+        let maxSide = max(image.extent.width, image.extent.height)
+        guard maxDimension > 0, maxSide > maxDimension else { return image }
+        let scale = maxDimension / maxSide
+
+        let lanczos = CIFilter.lanczosScaleTransform()
+        lanczos.inputImage = image
+        lanczos.scale = Float(scale)
+        lanczos.aspectRatio = 1.0
+        if let scaled = lanczos.outputImage {
+            return scaled.transformed(
+                by: CGAffineTransform(translationX: -scaled.extent.origin.x, y: -scaled.extent.origin.y)
+            )
+        }
+        let fallback = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        return fallback.transformed(
+            by: CGAffineTransform(translationX: -fallback.extent.origin.x, y: -fallback.extent.origin.y)
+        )
+    }
 
     private func makeNormalizedCIImage(from image: UIImage) -> CIImage? {
         guard let base = CIImage(image: image) else { return nil }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        let oriented = base.oriented(orientation)
+        let oriented = orientation == .up ? base : base.oriented(orientation)
         // Origin を (0, 0) へ正規化
+        if oriented.extent.origin == .zero {
+            return oriented
+        }
         return oriented.transformed(
             by: CGAffineTransform(translationX: -oriented.extent.origin.x, y: -oriented.extent.origin.y)
         )
@@ -249,6 +394,9 @@ public final class ImageRenderEngine: @unchecked Sendable {
         over image: CIImage
     ) -> CIImage {
         let extent = image.extent
+        let canvasRect = CGRect(origin: .zero, size: extent.size)
+        guard !canvasRect.isEmpty else { return image }
+
         let scaledDrawing: PKDrawing
         if let ref = referenceSize, ref.width > 0, ref.height > 0 {
             let sx = extent.width / ref.width
@@ -258,13 +406,35 @@ public final class ImageRenderEngine: @unchecked Sendable {
             scaledDrawing = drawing
         }
 
+        // ストロークの最小バウンディングボックスのみラスタライズし、高解像度時のメモリ消費を最小化
+        let paddedBounds = scaledDrawing.bounds.insetBy(dx: -8, dy: -8).integral
+        let renderRect = paddedBounds.intersection(canvasRect)
+        guard !renderRect.isNull, !renderRect.isEmpty else { return image }
+
+        let maxSide = max(renderRect.width, renderRect.height)
+        let rasterScale: CGFloat = maxSide > Self.maxMarkupRasterDimension
+            ? (Self.maxMarkupRasterDimension / maxSide)
+            : 1.0
+
         var drawingImage: UIImage?
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            drawingImage = scaledDrawing.image(from: CGRect(origin: .zero, size: extent.size), scale: 1.0)
+            drawingImage = scaledDrawing.image(from: renderRect, scale: rasterScale)
         }
-        guard let drawingImage, let markupCI = CIImage(image: drawingImage) else { return image }
+        guard let drawingImage, var markupCI = CIImage(image: drawingImage) else { return image }
+
+        if markupCI.extent.width > 0 && markupCI.extent.height > 0 {
+            let scaleX = renderRect.width / markupCI.extent.width
+            let scaleY = renderRect.height / markupCI.extent.height
+            if abs(scaleX - 1.0) > 0.001 || abs(scaleY - 1.0) > 0.001 {
+                markupCI = markupCI.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+            }
+        }
+
+        // UIKit 左上原点 -> CoreImage 左下原点へ変換
+        let ciX = extent.origin.x + renderRect.origin.x
+        let ciY = extent.origin.y + (extent.height - renderRect.origin.y - renderRect.height)
         let positioned = markupCI.transformed(
-            by: CGAffineTransform(translationX: extent.origin.x, y: extent.origin.y)
+            by: CGAffineTransform(translationX: ciX - markupCI.extent.origin.x, y: ciY - markupCI.extent.origin.y)
         )
         return positioned.composited(over: image).cropped(to: extent)
     }
@@ -310,16 +480,21 @@ public final class ImageRenderEngine: @unchecked Sendable {
 
         // 4. Crop normalizedRect (UIKit top-left origin -> CoreImage bottom-left origin)
         let r = crop.normalizedRect
-        let cropX = extent.origin.x + r.origin.x * extent.width
-        let cropW = max(1, r.size.width * extent.width)
-        let cropH = max(1, r.size.height * extent.height)
-        let cropY = extent.origin.y + (1.0 - r.origin.y - r.size.height) * extent.height
-        let cropRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH).intersection(extent)
-        if !cropRect.isEmpty {
-            image = image.cropped(to: cropRect)
+        if r != CGRect(x: 0, y: 0, width: 1, height: 1) {
+            let cropX = extent.origin.x + r.origin.x * extent.width
+            let cropW = max(1, r.size.width * extent.width)
+            let cropH = max(1, r.size.height * extent.height)
+            let cropY = extent.origin.y + (1.0 - r.origin.y - r.size.height) * extent.height
+            let cropRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH).intersection(extent)
+            if !cropRect.isEmpty {
+                image = image.cropped(to: cropRect)
+            }
         }
 
         // Normalize origin to (0, 0)
+        if image.extent.origin == .zero {
+            return image
+        }
         return image.transformed(
             by: CGAffineTransform(translationX: -image.extent.origin.x, y: -image.extent.origin.y)
         )

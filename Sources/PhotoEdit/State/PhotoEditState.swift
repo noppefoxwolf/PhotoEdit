@@ -101,15 +101,23 @@ public struct PhotoEditConfiguration: Sendable {
     public var initialMode: PhotoEditMode
     public var showsMarkup: Bool
     public var availableModes: [PhotoEditMode]
+    /// 編集プレビュー用プロキシ画像の長辺上限（ピクセル）
+    public var previewMaxDimension: CGFloat
+    /// 書き出し時の長辺上限（ピクセル、`nil` で元解像度を維持）
+    public var exportMaxDimension: CGFloat?
 
     public init(
         initialMode: PhotoEditMode = .adjust,
         showsMarkup: Bool = true,
-        availableModes: [PhotoEditMode] = PhotoEditMode.allCases
+        availableModes: [PhotoEditMode] = PhotoEditMode.allCases,
+        previewMaxDimension: CGFloat = 1400,
+        exportMaxDimension: CGFloat? = nil
     ) {
         self.initialMode = initialMode
         self.showsMarkup = showsMarkup
         self.availableModes = availableModes
+        self.previewMaxDimension = previewMaxDimension
+        self.exportMaxDimension = exportMaxDimension
     }
 }
 
