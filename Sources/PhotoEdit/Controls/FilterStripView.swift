@@ -49,35 +49,27 @@ public struct FilterStripView: View {
                             }
                             onSelect?(item.preset)
                         } label: {
-                            VStack(spacing: 6) {
-                                Group {
-                                    #if canImport(UIKit)
-                                    if let uiImage = item.thumbnail {
-                                        Image(uiImage: uiImage)
-                                            .resizable()
-                                            .scaledToFill()
-                                    } else {
-                                        Color(white: 0.14)
-                                    }
-                                    #else
+                            Group {
+                                #if canImport(UIKit)
+                                if let uiImage = item.thumbnail {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                } else {
                                     Color(white: 0.14)
-                                    #endif
                                 }
-                                .frame(width: 60, height: 60)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .stroke(isSelected ? Color.yellow : Color.clear, lineWidth: 2)
-                                )
-                                .scaleEffect(isSelected ? 1.04 : 1.0)
-                                .animation(.snappy(duration: 0.16), value: isSelected)
-
-                                Text(item.preset.title)
-                                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                                    .foregroundStyle(isSelected ? Color.yellow : Color.white.opacity(0.55))
-                                    .lineLimit(1)
-                                    .frame(width: 64)
+                                #else
+                                Color(white: 0.14)
+                                #endif
                             }
+                            .frame(width: 60, height: 60)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(isSelected ? Color.white : Color.clear, lineWidth: 2)
+                            )
+                            .scaleEffect(isSelected ? 1.04 : 1.0)
+                            .animation(.snappy(duration: 0.16), value: isSelected)
                         }
                         .buttonStyle(.plain)
                         .id(item.preset)
@@ -87,7 +79,7 @@ public struct FilterStripView: View {
                 .padding(.vertical, 4)
             }
         }
-        .frame(height: 88)
+        .frame(height: 68)
         .sensoryFeedback(.selection, trigger: feedbackTrigger)
     }
 }

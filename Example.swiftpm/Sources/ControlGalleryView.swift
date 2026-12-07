@@ -26,7 +26,7 @@ struct ControlGalleryView: View {
                                 Text("Open PhotoEditView")
                                     .font(.headline)
                                     .foregroundStyle(.white)
-                                Text(savedState.isModified ? "編集済み（タップして再編集）" : "サンプル写真を編集")
+                                Text(savedState.isModified ? "Edited (Tap to re-edit)" : "Edit sample photo")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -69,7 +69,7 @@ struct ControlGalleryView: View {
     }
 }
 
-private func makeSamplePhoto() -> UIImage {
+func makeSamplePhoto() -> UIImage {
     let size = CGSize(width: 900, height: 1120)
     let renderer = UIGraphicsImageRenderer(size: size)
     return renderer.image { ctx in
@@ -156,7 +156,7 @@ private struct DialAndRulerDemoView: View {
                     .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(disabled.contains(selected) ? Color.secondary : Color.yellow)
                 if disabled.contains(selected) {
-                    Text("一時オフ（アイコン再タップで復帰）")
+                    Text("Temporarily Off (Tap icon again to re-enable)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -229,7 +229,7 @@ private struct AspectRatioDemoView: View {
                 VStack(spacing: 4) {
                     Text(preset.title(for: orientation))
                         .font(.headline)
-                    Text(orientation == .portrait ? "縦向き" : "横向き")
+                    Text(orientation == .portrait ? "Portrait" : "Landscape")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -265,7 +265,7 @@ private struct FilterStripDemoView: View {
             VStack(spacing: 6) {
                 Text(selected.title)
                     .font(.title2.weight(.semibold))
-                Text("強度: \(Int(intensity))%")
+                Text("Intensity: \(Int(intensity))%")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.yellow)
             }

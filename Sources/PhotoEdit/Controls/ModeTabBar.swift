@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// フローティングカプセル型のメインモード切替タブバー（調整 / フィルタ / 切り取り）
+/// Liquid Glass のフローティングモード切替タブバー（調整 / フィルタ / 切り取り）
 public struct ModeTabBar: View {
     @Binding public var selectedMode: PhotoEditMode
     public let modes: [PhotoEditMode]
     public let onSelectMode: ((PhotoEditMode) -> Void)?
 
-    @Namespace private var selectionNamespace
+    @Namespace private var indicatorNamespace
     @State private var feedbackTrigger: Int = 0
 
     public init(
@@ -20,7 +20,7 @@ public struct ModeTabBar: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        let content = HStack(spacing: 8) {
             ForEach(modes, id: \.self) { mode in
                 let isSelected = (mode == selectedMode)
                 Button {
@@ -32,37 +32,62 @@ public struct ModeTabBar: View {
                     onSelectMode?(mode)
                 } label: {
                     VStack(spacing: 3) {
+                        // 選択中インジケーター（黄色の下向き三角）
+                        ZStack {
+                            if isSelected {
+                                DownTriangle()
+                                    .fill(Color.yellow)
+                                    .frame(width: 7, height: 4)
+                                    .matchedGeometryEffect(id: "modeTabTriangle", in: indicatorNamespace)
+                            }
+                        }
+                        .frame(height: 5)
+
                         Image(systemName: mode.systemImageName)
-                            .font(.system(size: 17, weight: isSelected ? .semibold : .regular))
+                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
                         Text(mode.title)
                             .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                     }
-                    .foregroundStyle(isSelected ? Color.yellow : Color.white.opacity(0.65))
-                    .frame(minWidth: 74, minHeight: 46)
+                    .foregroundStyle(isSelected ? Color.yellow : Color.white.opacity(0.5))
+                    .frame(minWidth: 68, minHeight: 46)
                     .padding(.horizontal, 6)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.white.opacity(0.16))
-                                .matchedGeometryEffect(id: "modeTabHighlight", in: selectionNamespace)
-                        }
-                    }
-                    .contentShape(Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(5)
-        .background(
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-        )
-        .overlay(
-            Capsule()
-                .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+
+        Group {
+            if #available(iOS 26.0, *) {
+                content
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            } else {
+                content
+                    .background(
+                        Capsule()
+                            .fill(.ultraThinMaterial)
+                            .environment(\.colorScheme, .dark)
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+            }
+        }
         .sensoryFeedback(.selection, trigger: feedbackTrigger)
+    }
+}
+
+private struct DownTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

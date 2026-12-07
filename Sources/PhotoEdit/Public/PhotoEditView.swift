@@ -15,7 +15,10 @@ public struct PhotoEditView: View {
     @State private var filterThumbnails: [FilterThumbnailItem] = []
     @State private var isStraightening: Bool = false
     @State private var isPresentingMarkup: Bool = false
+    @State private var isShowingDiscardDialog: Bool = false
+    @State private var isShowingRevertDialog: Bool = false
     @State private var markupBaseImage: UIImage?
+    private let initialStateSnapshot: PhotoEditState
 
     private let engine = ImageRenderEngine.shared
 
@@ -30,6 +33,7 @@ public struct PhotoEditView: View {
         self.configuration = configuration
         self.onComplete = onComplete
         self.onCancel = onCancel
+        self.initialStateSnapshot = initialState
         self._store = State(initialValue: PhotoEditStore(
             initialState: initialState,
             initialMode: configuration.initialMode
@@ -44,6 +48,7 @@ public struct PhotoEditView: View {
                 // 1. Crop Sub-toolbar (Flip / Rotate 90 / Aspect Ratio Toggle)
                 if store.activeMode == .crop {
                     cropTopToolbar
+                        .zIndex(1)
                         .transition(.opacity)
                 }
 
@@ -129,11 +134,11 @@ public struct PhotoEditView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if #available(iOS 26.0, *) {
                         Button(role: .cancel) {
-                            onCancel()
+                            handleCancelTap()
                         }
                     } else {
                         Button(String(localized: "action.cancel", bundle: .module), role: .cancel) {
-                            onCancel()
+                            handleCancelTap()
                         }
                     }
                 }
@@ -161,7 +166,7 @@ public struct PhotoEditView: View {
                     .disabled(!store.canRedo)
                 }
 
-                // マークアップ（追加ツールグループ）
+                // マークアップ（独立グループ）
                 if configuration.showsMarkup {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -175,6 +180,39 @@ public struct PhotoEditView: View {
                             isPresentingMarkup = true
                         } label: {
                             Label(String(localized: "action.markup", bundle: .module), systemImage: "pencil.tip.crop.circle")
+                        }
+                    }
+                }
+
+                // オリジナルに戻す（入力時に編集情報があった場合のみ・マークアップの右に独立した赤 Prominent ボタン）
+                if initialStateSnapshot.isModified {
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
+
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if #available(iOS 26.0, *) {
+                            Button(role: .destructive) {
+                                isShowingRevertDialog = true
+                            } label: {
+                                Label(
+                                    String(localized: "revert.confirm", bundle: .module),
+                                    systemImage: "arrow.counterclockwise"
+                                )
+                            }
+                            .buttonStyle(.glassProminent)
+                            .tint(.red)
+                        } else {
+                            Button(role: .destructive) {
+                                isShowingRevertDialog = true
+                            } label: {
+                                Label(
+                                    String(localized: "revert.confirm", bundle: .module),
+                                    systemImage: "arrow.counterclockwise"
+                                )
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
                         }
                     }
                 }
@@ -201,6 +239,27 @@ public struct PhotoEditView: View {
             }
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .confirmationDialog(
+                String(localized: "discard.title", bundle: .module),
+                isPresented: $isShowingDiscardDialog,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "discard.confirm", bundle: .module), role: .destructive) {
+                    onCancel()
+                }
+                Button(String(localized: "action.cancel", bundle: .module), role: .cancel) {}
+            }
+            .confirmationDialog(
+                String(localized: "revert.title", bundle: .module),
+                isPresented: $isShowingRevertDialog,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "revert.confirm", bundle: .module), role: .destructive) {
+                    store.reset()
+                    refreshPreview()
+                }
+                Button(String(localized: "action.cancel", bundle: .module), role: .cancel) {}
+            }
             .fullScreenCover(isPresented: $isPresentingMarkup) {
                 MarkupEditorView(
                     baseImage: markupBaseImage ?? sourceImage,
@@ -261,32 +320,46 @@ public struct PhotoEditView: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: 44)
+        .padding(.vertical, 6)
     }
 
+    @ViewBuilder
     private func cropIconButton(
         symbol: String,
         isActive: Bool,
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .symbolVariant(isActive ? .fill : .none)
-                .font(.system(size: 20, weight: .regular))
-                .foregroundStyle(Color.white)
-                .frame(width: 44, height: 36)
-                .contentShape(Rectangle())
+        if #available(iOS 26.0, *) {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .symbolVariant(isActive ? .fill : .none)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .accessibilityLabel(accessibilityLabel)
+        } else {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .symbolVariant(isActive ? .fill : .none)
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 46, height: 46)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(accessibilityLabel)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel)
     }
 
     @ViewBuilder
     private var activeToolPanel: some View {
         switch store.activeMode {
         case .adjust:
-            VStack(spacing: 4) {
+            VStack(spacing: 8) {
+                toolTitlePill(store.selectedAdjustment.title)
+
                 DialCarouselView(
                     items: AdjustmentKind.allCases.map { kind in
                         DialItemModel(
@@ -310,10 +383,6 @@ public struct PhotoEditView: View {
                     }
                 )
 
-                Text(store.selectedAdjustment.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.55))
-
                 RulerSliderView(
                     value: Binding(
                         get: { store.state.adjustments[store.selectedAdjustment] ?? 0 },
@@ -332,7 +401,9 @@ public struct PhotoEditView: View {
             }
 
         case .filters:
-            VStack(spacing: 4) {
+            VStack(spacing: 8) {
+                toolTitlePill(store.state.filterPreset.title)
+
                 FilterStripView(
                     items: filterThumbnails,
                     selected: Binding(
@@ -344,10 +415,6 @@ public struct PhotoEditView: View {
                         }
                     )
                 )
-
-                Text(store.state.filterPreset.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.55))
 
                 RulerSliderView(
                     value: Binding(
@@ -398,7 +465,9 @@ public struct PhotoEditView: View {
                     )
                 )
             } else {
-                VStack(spacing: 4) {
+                VStack(spacing: 8) {
+                    toolTitlePill(String(localized: "crop.straighten", bundle: .module))
+
                     DialCarouselView(
                         items: [
                             DialItemModel(
@@ -413,10 +482,6 @@ public struct PhotoEditView: View {
                         selectedID: "straighten",
                         onSelectItem: { _, _ in }
                     )
-
-                    Text(String(localized: "crop.straighten", bundle: .module))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.55))
 
                     RulerSliderView(
                         value: Binding(
@@ -437,6 +502,18 @@ public struct PhotoEditView: View {
                 }
             }
         }
+    }
+
+    private func toolTitlePill(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.85))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(0.16))
+            )
     }
 
     private func badgeView(_ text: String, color: Color) -> some View {
@@ -473,6 +550,14 @@ public struct PhotoEditView: View {
             ) {
                 previewImage = rendered
             }
+        }
+    }
+
+    private func handleCancelTap() {
+        if store.state != initialStateSnapshot {
+            isShowingDiscardDialog = true
+        } else {
+            onCancel()
         }
     }
 

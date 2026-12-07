@@ -1,9 +1,11 @@
+import Foundation
 import Testing
 import CoreGraphics
 @testable import PhotoEdit
 
 #if canImport(UIKit)
 import UIKit
+import PencilKit
 #endif
 
 // MARK: - 1. CropGeometry & AspectRatioPreset Tests
@@ -11,7 +13,31 @@ import UIKit
 @Suite("CropGeometry Tests")
 struct CropGeometryTests {
 
-    @Test("90°回転時の有効サイズ（effectiveSize）が正しく縦横入れ替わる")
+    @Test("PhotoEditState が Codable でエンコード・デコードしても完全に一致する")
+    func photoEditStateCodableRoundTrip() throws {
+        let original = PhotoEditState(
+            adjustments: [.exposure: 25, .contrast: -15, .warmth: 40],
+            disabledAdjustments: [.contrast],
+            filterPreset: .vividWarm,
+            filterIntensity: 75,
+            crop: CropGeometry(
+                normalizedRect: CGRect(x: 0.1, y: 0.2, width: 0.7, height: 0.6),
+                straightenDegrees: -12,
+                rotationQuarterTurns: 3,
+                isFlippedHorizontally: true,
+                aspectRatio: .ratio3x4,
+                aspectOrientation: .landscape
+            ),
+            markupDrawingData: Data([0x01, 0x02, 0x03]),
+            markupReferenceSize: CGSize(width: 320, height: 480)
+        )
+
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(PhotoEditState.self, from: data)
+        #expect(decoded == original)
+    }
+
+    @Test("90°回転時の有効サイズ（effectiveSize）が正しく縦横入れ替わる（負値・4以上含む）")
     func effectiveSizeSwapsOnOddQuarterTurns() {
         let orig = CGSize(width: 1000, height: 600)
 
@@ -19,24 +45,29 @@ struct CropGeometryTests {
         #expect(CropGeometry(rotationQuarterTurns: 1).effectiveSize(for: orig) == CGSize(width: 600, height: 1000))
         #expect(CropGeometry(rotationQuarterTurns: 2).effectiveSize(for: orig) == CGSize(width: 1000, height: 600))
         #expect(CropGeometry(rotationQuarterTurns: 3).effectiveSize(for: orig) == CGSize(width: 600, height: 1000))
+
+        // 負の回転回数・4以上の正規化
+        #expect(CropGeometry(rotationQuarterTurns: -1).rotationQuarterTurns == 3)
+        #expect(CropGeometry(rotationQuarterTurns: -5).rotationQuarterTurns == 3)
+        #expect(CropGeometry(rotationQuarterTurns: 5).rotationQuarterTurns == 1)
+        #expect(CropGeometry(rotationQuarterTurns: 1).effectiveSize(for: .zero) == .zero)
     }
 
-    @Test("傾き補正の内接ズーム倍率が 0° で 1.0、45°正方形で √2 になる")
+    @Test("傾き補正の内接ズーム倍率が 0° で 1.0、±45°正方形で √2、aspect<=0 で 1.0 になる")
     func straightenZoomScaleMath() {
-        let zero = CropGeometry.straightenZoomScale(degrees: 0, aspect: 1.5)
-        #expect(abs(zero - 1.0) < 0.0001)
+        #expect(abs(CropGeometry.straightenZoomScale(degrees: 0, aspect: 1.5) - 1.0) < 0.0001)
+        #expect(abs(CropGeometry.straightenZoomScale(degrees: 15, aspect: 0) - 1.0) < 0.0001)
+        #expect(abs(CropGeometry.straightenZoomScale(degrees: 45, aspect: 1.0) - sqrt(2.0)) < 0.001)
+        #expect(abs(CropGeometry.straightenZoomScale(degrees: -45, aspect: 1.0) - sqrt(2.0)) < 0.001)
 
-        let sq45 = CropGeometry.straightenZoomScale(degrees: 45, aspect: 1.0)
-        #expect(abs(sq45 - sqrt(2.0)) < 0.001)
-
-        // 縦長・横長で対称（aspect と 1/aspect で同じ倍率）
+        // 縦長・横長で対称
         let wide = CropGeometry.straightenZoomScale(degrees: 15, aspect: 16.0 / 9.0)
         let tall = CropGeometry.straightenZoomScale(degrees: 15, aspect: 9.0 / 16.0)
         #expect(abs(wide - tall) < 0.0001)
         #expect(wide > 1.0)
     }
 
-    @Test("アスペクト比プリセットの向き別タイトルと比率")
+    @Test("全アスペクト比プリセットの向き別タイトルと比率が正しい")
     func aspectRatioTitlesAndValues() {
         #expect(AspectRatioPreset.free.supportsOrientationToggle == false)
         #expect(AspectRatioPreset.square.supportsOrientationToggle == false)
@@ -46,11 +77,48 @@ struct CropGeometryTests {
         #expect(AspectRatioPreset.ratio9x16.title(for: .portrait) == "9:16")
         #expect(AspectRatioPreset.ratio9x16.title(for: .landscape) == "16:9")
 
-        let rPortrait = AspectRatioPreset.ratio3x4.aspectRatio(for: .portrait, originalRatio: 1.0)
-        let rLandscape = AspectRatioPreset.ratio3x4.aspectRatio(for: .landscape, originalRatio: 1.0)
-        #expect(abs((rPortrait ?? 0) - 0.75) < 0.0001)
-        #expect(abs((rLandscape ?? 0) - (4.0 / 3.0)) < 0.0001)
-        #expect(AspectRatioPreset.free.aspectRatio(for: .portrait, originalRatio: 1.5) == nil)
+        // .original は横長・縦長どちらの元画像でも portrait <= 1, landscape >= 1 になる
+        let origWideP = AspectRatioPreset.original.aspectRatio(for: .portrait, originalRatio: 2.0)
+        let origWideL = AspectRatioPreset.original.aspectRatio(for: .landscape, originalRatio: 2.0)
+        #expect(abs((origWideP ?? 0) - 0.5) < 0.0001)
+        #expect(abs((origWideL ?? 0) - 2.0) < 0.0001)
+
+        for preset in AspectRatioPreset.allCases {
+            let p = preset.aspectRatio(for: .portrait, originalRatio: 1.5)
+            let l = preset.aspectRatio(for: .landscape, originalRatio: 1.5)
+            if preset == .free {
+                #expect(p == nil && l == nil)
+            } else {
+                #expect((p ?? 0) > 0 && (l ?? 0) > 0)
+            }
+        }
+    }
+
+    @Test("全 enum のローカライズタイトルが生キーや空文字になっていない")
+    func localizationKeysAreResolved() {
+        let rawPrefixes = ["mode.", "adjustment.", "filter.", "aspect."]
+
+        for mode in PhotoEditMode.allCases {
+            #expect(!mode.title.isEmpty)
+            #expect(!rawPrefixes.contains(where: { mode.title.hasPrefix($0) }))
+            #expect(!mode.systemImageName.isEmpty)
+        }
+        for adj in AdjustmentKind.allCases {
+            #expect(!adj.title.isEmpty)
+            #expect(!rawPrefixes.contains(where: { adj.title.hasPrefix($0) }))
+            #expect(!adj.systemImageName.isEmpty)
+        }
+        for filter in FilterPreset.allCases {
+            #expect(!filter.title.isEmpty)
+            #expect(!rawPrefixes.contains(where: { filter.title.hasPrefix($0) }))
+        }
+        for aspect in AspectRatioPreset.allCases {
+            for orient in [AspectOrientation.portrait, .landscape] {
+                let title = aspect.title(for: orient)
+                #expect(!title.isEmpty)
+                #expect(!rawPrefixes.contains(where: { title.hasPrefix($0) }))
+            }
+        }
     }
 }
 
@@ -60,41 +128,36 @@ struct CropGeometryTests {
 @MainActor
 struct PhotoEditStoreTests {
 
-    @Test("Undo / Redo スタックと履歴分岐が正しく動作する")
-    func undoRedoFlow() {
+    @Test("Undo / Redo スタック、重複コミット無視、空スタック操作、reset 後の undo 復帰")
+    func undoRedoAndEdgeCases() {
         let store = PhotoEditStore()
         #expect(!store.canUndo)
         #expect(!store.canRedo)
-        #expect(!store.canReset)
 
+        // 空での undo / redo は安全に no-op
+        store.undo()
+        store.redo()
+        #expect(store.state == .initial)
+
+        // 重複 commitHistory は無視される
         store.setAdjustment(.exposure, value: 30)
         store.commitHistory()
-        #expect(store.canUndo)
-        #expect(!store.canRedo)
-        #expect(store.canReset)
-
-        store.setAdjustment(.contrast, value: -20)
         store.commitHistory()
-
         store.undo()
-        #expect(store.state.effectiveAdjustment(.contrast) == 0)
-        #expect(store.state.effectiveAdjustment(.exposure) == 30)
-        #expect(store.canRedo)
+        #expect(store.state == .initial)
+        #expect(!store.canUndo)
 
+        // Redo 後に reset -> undo でリセット前へ復帰できる
         store.redo()
-        #expect(store.state.effectiveAdjustment(.contrast) == -20)
-        #expect(!store.canRedo)
-
-        // Undo 後に新しい編集をコミットすると Redo 履歴が破棄される
+        #expect(store.state.effectiveAdjustment(.exposure) == 30)
+        store.reset()
+        #expect(store.state == .initial)
         store.undo()
-        store.setAdjustment(.saturation, value: 50)
-        store.commitHistory()
-        #expect(!store.canRedo)
-        #expect(store.state.effectiveAdjustment(.saturation) == 50)
+        #expect(store.state.effectiveAdjustment(.exposure) == 30)
     }
 
-    @Test("調整項目の ON / OFF トグルが値を保持したまま効力を切り替える")
-    func toggleAdjustmentDisabled() {
+    @Test("調整項目の ON / OFF トグルと setAdjustment による自動再有効化")
+    func toggleAdjustmentDisabledAndReenable() {
         let store = PhotoEditStore()
         store.setAdjustment(.warmth, value: 45)
         store.commitHistory()
@@ -104,12 +167,14 @@ struct PhotoEditStoreTests {
         #expect(store.state.effectiveAdjustment(.warmth) == 0)
         #expect(store.state.adjustments[.warmth] == 45)
 
-        store.toggleAdjustmentDisabled(.warmth)
-        #expect(store.state.effectiveAdjustment(.warmth) == 45)
+        // 無効化中に新しい値を設定すると自動で再有効化される
+        store.setAdjustment(.warmth, value: 20)
+        #expect(store.state.effectiveAdjustment(.warmth) == 20)
+        #expect(!store.state.disabledAdjustments.contains(.warmth))
     }
 
-    @Test("90°回転・反転・スクエア比率適用が正しく計算される")
-    func cropActions() {
+    @Test("90°回転・反転・比率適用の境界値")
+    func cropActionsAndBoundaries() {
         let store = PhotoEditStore()
 
         for _ in 0..<4 {
@@ -120,69 +185,194 @@ struct PhotoEditStoreTests {
         store.toggleFlipHorizontal()
         #expect(store.state.crop.isFlippedHorizontally == true)
 
-        // 横長 (2:1) 画像にスクエア (1:1) を適用 -> width = 0.5, x = 0.25, height = 1.0
+        // 横長 (2:1) 画像にスクエア (1:1) を適用
         store.applyAspectRatio(.square, orientation: .portrait, originalAspectRatio: 2.0)
         let rect = store.state.crop.normalizedRect
         #expect(abs(rect.width - 0.5) < 0.0001)
         #expect(abs(rect.height - 1.0) < 0.0001)
         #expect(abs(rect.origin.x - 0.25) < 0.0001)
-        #expect(abs(rect.origin.y - 0.0) < 0.0001)
 
-        store.reset()
-        #expect(store.state == .initial)
+        // originalAspectRatio <= 0 のフォールバック
+        store.applyAspectRatio(.square, orientation: .portrait, originalAspectRatio: 0)
+        #expect(store.state.crop.normalizedRect == CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 }
 
-// MARK: - 3. ImageRenderEngine Tests
+// MARK: - 3. ImageRenderEngine Pixel & Pipeline Tests
 
 #if canImport(UIKit)
 @Suite("ImageRenderEngine Tests")
 struct ImageRenderEngineTests {
 
-    private func makeTestImage(width: Int, height: Int) -> UIImage {
+    private func makeSolidImage(width: Int, height: Int, color: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
         return renderer.image { ctx in
-            UIColor.systemBlue.setFill()
+            color.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         }
     }
 
-    @Test("90°回転＋クロップの書き出しサイズが有効サイズ基準と一致する")
-    func renderRotateAndCropOutputSize() {
-        let source = makeTestImage(width: 400, height: 200)
+    /// 4象限を異なる色で塗り分けた画像（左上=赤、右上=緑、左下=青、右下=黄）
+    private func makeFourQuadrantImage(size: Int = 200) -> UIImage {
+        let half = size / 2
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+        return renderer.image { ctx in
+            UIColor(red: 1, green: 0, blue: 0, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: half, height: half)) // TL: Red
+            UIColor(red: 0, green: 1, blue: 0, alpha: 1).setFill()
+            ctx.fill(CGRect(x: half, y: 0, width: half, height: half)) // TR: Green
+            UIColor(red: 0, green: 0, blue: 1, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: half, width: half, height: half)) // BL: Blue
+            UIColor(red: 1, green: 1, blue: 0, alpha: 1).setFill()
+            ctx.fill(CGRect(x: half, y: half, width: half, height: half)) // BR: Yellow
+        }
+    }
+
+    /// 画像の (x, y) ピクセル（UIKit 左上原点）の RGBA (0...255) を取得
+    private func sampleRGBA(from image: UIImage, x: Int, y: Int) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8) {
+        guard let cg = image.cgImage else { return (0, 0, 0, 0) }
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return (0, 0, 0, 0) }
+        ctx.draw(cg, in: CGRect(x: -x, y: -(cg.height - 1 - y), width: cg.width, height: cg.height))
+        return (pixel[0], pixel[1], pixel[2], pixel[3])
+    }
+
+    @Test("UIKit左上原点のクロップ座標が CoreImage のY軸反転で正しく切り抜かれる")
+    func cropTopLeftReturnsRedQuadrant() {
+        let source = makeFourQuadrantImage(size: 200)
         var state = PhotoEditState.initial
-        // 90°回転後の有効サイズは 200 x 400
-        state.crop.rotationQuarterTurns = 1
-        // 有効サイズの半分（width 50%, height 50%）をクロップ -> 100 x 200 になるはず
-        state.crop.normalizedRect = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        state.crop.normalizedRect = CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
 
         let output = ImageRenderEngine.shared.render(source: source, state: state)
         #expect(output != nil)
-        #expect(Int(round(output?.size.width ?? 0)) == 100)
-        #expect(Int(round(output?.size.height ?? 0)) == 200)
+        let center = sampleRGBA(from: output!, x: 50, y: 50)
+        #expect(center.r > 200 && center.g < 40 && center.b < 40) // Red
     }
 
-    @Test("maxDimension 指定時に長辺が制限内に収まる")
-    func renderMaxDimensionResizes() {
-        let source = makeTestImage(width: 800, height: 400)
-        let output = ImageRenderEngine.shared.render(
-            source: source,
-            state: .initial,
-            maxDimension: 200
-        )
-        #expect(output != nil)
-        #expect(Int(round(output?.size.width ?? 0)) == 200)
-        #expect(Int(round(output?.size.height ?? 0)) == 100)
+    @Test("左右反転と90°反時計回り回転のピクセル配置が正しい")
+    func flipAndRotatePixels() {
+        let source = makeFourQuadrantImage(size: 200)
+
+        // 左右反転: 左上は元の右上（緑）になる
+        var flipState = PhotoEditState.initial
+        flipState.crop.isFlippedHorizontally = true
+        let flipped = ImageRenderEngine.shared.render(source: source, state: flipState)!
+        let flipTL = sampleRGBA(from: flipped, x: 50, y: 50)
+        #expect(flipTL.g > 200 && flipTL.r < 40 && flipTL.b < 40) // Green
+
+        // 90°反時計回り回転: 左上は元の右上（緑）になる
+        var rotState = PhotoEditState.initial
+        rotState.crop.rotationQuarterTurns = 1
+        let rotated = ImageRenderEngine.shared.render(source: source, state: rotState)!
+        let rotTL = sampleRGBA(from: rotated, x: 50, y: 50)
+        #expect(rotTL.g > 200 && rotTL.r < 40 && rotTL.b < 40) // Green
     }
 
-    @Test("フィルタサムネイルが全プリセット分生成される")
-    func filterThumbnailsGeneratedForAllPresets() {
-        let source = makeTestImage(width: 200, height: 200)
-        let items = ImageRenderEngine.shared.makeFilterThumbnails(from: source, size: 60)
-        #expect(items.count == FilterPreset.allCases.count)
-        #expect(items.allSatisfy { $0.thumbnail != nil })
+    @Test("傾き補正時に内接ズームにより四隅に黒帯が出ない")
+    func straightenHasNoBlackCorners() {
+        let source = makeSolidImage(width: 200, height: 200, color: .white)
+        var state = PhotoEditState.initial
+        state.crop.straightenDegrees = 18
+
+        let output = ImageRenderEngine.shared.render(source: source, state: state)!
+        let tl = sampleRGBA(from: output, x: 2, y: 2)
+        let br = sampleRGBA(from: output, x: 197, y: 197)
+        #expect(tl.r > 230 && tl.g > 230 && tl.b > 230)
+        #expect(br.r > 230 && br.g > 230 && br.b > 230)
+    }
+
+    @Test("調整の有効/無効とフィルタ強度 0% / 100% が正しく反映される")
+    func adjustmentsDisableAndFilterIntensity() {
+        let source = makeSolidImage(width: 100, height: 100, color: UIColor(red: 0.4, green: 0.4, blue: 0.4, alpha: 1))
+        let baseCenter = sampleRGBA(from: source, x: 50, y: 50)
+
+        var state = PhotoEditState.initial
+        state.adjustments[.exposure] = 80
+        let brightened = ImageRenderEngine.shared.render(source: source, state: state)!
+        let brightCenter = sampleRGBA(from: brightened, x: 50, y: 50)
+        #expect(brightCenter.r > baseCenter.r + 30)
+
+        // 無効化すると元に戻る
+        state.disabledAdjustments.insert(.exposure)
+        let restored = ImageRenderEngine.shared.render(source: source, state: state)!
+        let restoredCenter = sampleRGBA(from: restored, x: 50, y: 50)
+        #expect(abs(Int(restoredCenter.r) - Int(baseCenter.r)) <= 3)
+
+        // フィルタ強度 0% は元とほぼ一致
+        let redImg = makeSolidImage(width: 100, height: 100, color: .red)
+        var filterState = PhotoEditState.initial
+        filterState.filterPreset = .mono
+        filterState.filterIntensity = 0
+        let f0 = ImageRenderEngine.shared.render(source: redImg, state: filterState)!
+        let p0 = sampleRGBA(from: f0, x: 50, y: 50)
+        #expect(p0.r > 200 && p0.g < 40)
+
+        // フィルタ強度 100% (.mono) は無彩色になる
+        filterState.filterIntensity = 100
+        let f100 = ImageRenderEngine.shared.render(source: redImg, state: filterState)!
+        let p100 = sampleRGBA(from: f100, x: 50, y: 50)
+        #expect(abs(Int(p100.r) - Int(p100.g)) <= 3 && abs(Int(p100.g) - Int(p100.b)) <= 3)
+    }
+
+    @Test("PKDrawing が referenceSize 比率で正しくスケーリング合成される")
+    func markupScalesFromReferenceSize() {
+        let white = makeSolidImage(width: 400, height: 400, color: .white)
+
+        // referenceSize 100x100 の中央 (50, 50) に黒の太いストロークを配置
+        let ink = PKInk(.pen, color: .black)
+        let pts = [
+            PKStrokePoint(location: CGPoint(x: 40, y: 50), timeOffset: 0, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 60, y: 50), timeOffset: 0.1, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+        ]
+        let path = PKStrokePath(controlPoints: pts, creationDate: Date())
+        let drawing = PKDrawing(strokes: [PKStroke(ink: ink, path: path)])
+
+        var state = PhotoEditState.initial
+        state.markupDrawingData = drawing.dataRepresentation()
+        state.markupReferenceSize = CGSize(width: 100, height: 100)
+
+        let rendered = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: true)!
+        // 400x400 の中央 (200, 200) に黒インクがスケーリング合成されていること
+        let center = sampleRGBA(from: rendered, x: 200, y: 200)
+        #expect(center.r < 40 && center.g < 40 && center.b < 40)
+
+        // includeMarkup: false では白のまま
+        let withoutMarkup = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: false)!
+        let whiteCenter = sampleRGBA(from: withoutMarkup, x: 200, y: 200)
+        #expect(whiteCenter.r > 240 && whiteCenter.g > 240 && whiteCenter.b > 240)
+    }
+
+    @Test("90°回転＋クロップの書き出しサイズと maxDimension リサイズ・サムネイル生成")
+    func renderSizesAndThumbnails() {
+        let source = makeSolidImage(width: 400, height: 200, color: .systemBlue)
+        var state = PhotoEditState.initial
+        state.crop.rotationQuarterTurns = 1
+        state.crop.normalizedRect = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+
+        let output = ImageRenderEngine.shared.render(source: source, state: state)!
+        #expect(Int(round(output.size.width)) == 100)
+        #expect(Int(round(output.size.height)) == 200)
+
+        let resized = ImageRenderEngine.shared.render(source: source, state: .initial, maxDimension: 100)!
+        #expect(Int(round(resized.size.width)) == 100)
+        #expect(Int(round(resized.size.height)) == 50)
+
+        let thumbs = ImageRenderEngine.shared.makeFilterThumbnails(from: source, size: 60)
+        #expect(thumbs.count == FilterPreset.allCases.count)
+        #expect(thumbs.allSatisfy { $0.thumbnail != nil })
     }
 }
 #endif

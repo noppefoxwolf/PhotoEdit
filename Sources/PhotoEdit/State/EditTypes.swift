@@ -1,7 +1,7 @@
 import Foundation
 
 /// メインの編集モード
-public enum PhotoEditMode: String, CaseIterable, Hashable, Sendable {
+public enum PhotoEditMode: String, CaseIterable, Hashable, Codable, Sendable {
     case adjust
     case filters
     case crop
@@ -24,7 +24,7 @@ public enum PhotoEditMode: String, CaseIterable, Hashable, Sendable {
 }
 
 /// 調整パラメータの種類
-public enum AdjustmentKind: String, CaseIterable, Hashable, Sendable {
+public enum AdjustmentKind: String, CaseIterable, Hashable, Codable, Sendable {
     case auto
     case exposure
     case brilliance
@@ -71,7 +71,7 @@ public enum AdjustmentKind: String, CaseIterable, Hashable, Sendable {
 }
 
 /// フィルタプリセット
-public enum FilterPreset: String, CaseIterable, Hashable, Sendable {
+public enum FilterPreset: String, CaseIterable, Hashable, Codable, Sendable {
     case original
     case vivid
     case vividWarm
@@ -96,13 +96,13 @@ public enum FilterPreset: String, CaseIterable, Hashable, Sendable {
 }
 
 /// アスペクト比の向き
-public enum AspectOrientation: String, Hashable, Sendable {
+public enum AspectOrientation: String, Hashable, Codable, Sendable {
     case portrait
     case landscape
 }
 
 /// アスペクト比プリセット
-public enum AspectRatioPreset: String, CaseIterable, Hashable, Sendable {
+public enum AspectRatioPreset: String, CaseIterable, Hashable, Codable, Sendable {
     case original
     case free
     case square

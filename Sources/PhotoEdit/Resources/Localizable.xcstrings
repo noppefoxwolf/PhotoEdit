@@ -1,226 +1,660 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "mode.adjust" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Adjust" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "調整" } }
-      }
-    },
-    "mode.filters" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Filters" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "フィルタ" } }
-      }
-    },
-    "mode.crop" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Crop" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "切り取り" } }
-      }
-    },
-    "adjustment.auto" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "自動" } }
-      }
-    },
-    "adjustment.exposure" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Exposure" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "露出" } }
-      }
-    },
-    "adjustment.brilliance" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Brilliance" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ブリリアンス" } }
-      }
-    },
-    "adjustment.highlights" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Highlights" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ハイライト" } }
-      }
-    },
-    "adjustment.shadows" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Shadows" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "シャドウ" } }
-      }
-    },
-    "adjustment.contrast" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Contrast" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "コントラスト" } }
-      }
-    },
-    "adjustment.brightness" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Brightness" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "明るさ" } }
-      }
-    },
-    "adjustment.saturation" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Saturation" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "彩度" } }
-      }
-    },
-    "adjustment.warmth" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Warmth" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "暖かみ" } }
-      }
-    },
-    "adjustment.tint" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tint" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "色合い" } }
-      }
-    },
-    "adjustment.vignette" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Vignette" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ビネット" } }
-      }
-    },
-    "filter.original" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Original" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "オリジナル" } }
-      }
-    },
-    "filter.vivid" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Vivid" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ビビッド" } }
-      }
-    },
-    "filter.vividWarm" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Vivid Warm" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ビビッド(暖)" } }
-      }
-    },
-    "filter.vividCool" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Vivid Cool" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ビビッド(冷)" } }
-      }
-    },
-    "filter.dramatic" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dramatic" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ドラマチック" } }
-      }
-    },
-    "filter.mono" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mono" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "モノ" } }
-      }
-    },
-    "filter.silvertone" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Silvertone" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "シルバートーン" } }
-      }
-    },
-    "filter.noir" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Noir" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ノアール" } }
-      }
-    },
-    "aspect.original" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Original" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "オリジナル" } }
-      }
-    },
-    "aspect.free" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Freeform" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "自由形式" } }
-      }
-    },
-    "aspect.square" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Square" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "スクエア" } }
-      }
-    },
-    "aspect.wallpaper" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wallpaper" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "壁紙" } }
-      }
-    },
-    "aspect.portrait" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Portrait" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "縦向き" } }
-      }
-    },
-    "aspect.landscape" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Landscape" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "横向き" } }
-      }
-    },
     "action.cancel" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "キャンセル" } }
-      }
-    },
-    "action.done" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } }
-      }
-    },
-    "action.undo" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Undo" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "取り消す" } }
-      }
-    },
-    "action.redo" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Redo" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "やり直す" } }
-      }
-    },
-    "action.markup" : {
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Markup" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "マークアップ" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャンセル"
+          }
+        }
       }
     },
     "action.clearMarkup" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear Markup" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "マークアップを消去" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Markup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップを消去"
+          }
+        }
       }
     },
-    "crop.flip" : {
+    "action.done" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Flip" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "反転" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了"
+          }
+        }
       }
     },
-    "crop.straighten" : {
+    "action.markup" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Straighten" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "傾き" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マークアップ"
+          }
+        }
+      }
+    },
+    "action.redo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "やり直す"
+          }
+        }
+      }
+    },
+    "action.undo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取り消す"
+          }
+        }
+      }
+    },
+    "adjustment.auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "adjustment.brightness" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明るさ"
+          }
+        }
+      }
+    },
+    "adjustment.brilliance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brilliance"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブリリアンス"
+          }
+        }
+      }
+    },
+    "adjustment.contrast" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contrast"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コントラスト"
+          }
+        }
+      }
+    },
+    "adjustment.exposure" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exposure"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "露出"
+          }
+        }
+      }
+    },
+    "adjustment.highlights" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlights"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハイライト"
+          }
+        }
+      }
+    },
+    "adjustment.saturation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saturation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩度"
+          }
+        }
+      }
+    },
+    "adjustment.shadows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shadows"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シャドウ"
+          }
+        }
+      }
+    },
+    "adjustment.tint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tint"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色合い"
+          }
+        }
+      }
+    },
+    "adjustment.vignette" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vignette"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビネット"
+          }
+        }
+      }
+    },
+    "adjustment.warmth" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warmth"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暖かみ"
+          }
+        }
+      }
+    },
+    "aspect.free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freeform"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自由形式"
+          }
+        }
+      }
+    },
+    "aspect.landscape" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Landscape"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横向き"
+          }
+        }
+      }
+    },
+    "aspect.original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナル"
+          }
+        }
+      }
+    },
+    "aspect.portrait" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Portrait"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縦向き"
+          }
+        }
+      }
+    },
+    "aspect.square" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Square"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクエア"
+          }
+        }
+      }
+    },
+    "aspect.wallpaper" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wallpaper"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壁紙"
+          }
+        }
       }
     },
     "badge.original" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "ORIGINAL" } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "オリジナル" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ORIGINAL"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナル"
+          }
+        }
+      }
+    },
+    "crop.flip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flip"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "反転"
+          }
+        }
+      }
+    },
+    "crop.straighten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Straighten"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傾き"
+          }
+        }
+      }
+    },
+    "discard.confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Changes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更を破棄"
+          }
+        }
+      }
+    },
+    "discard.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Are you sure you want to discard your changes?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更内容を破棄してもよろしいですか？"
+          }
+        }
+      }
+    },
+    "filter.dramatic" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dramatic"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラマチック"
+          }
+        }
+      }
+    },
+    "filter.mono" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mono"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モノ"
+          }
+        }
+      }
+    },
+    "filter.noir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noir"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ノアール"
+          }
+        }
+      }
+    },
+    "filter.original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナル"
+          }
+        }
+      }
+    },
+    "filter.silvertone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silvertone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シルバートーン"
+          }
+        }
+      }
+    },
+    "filter.vivid" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビビッド"
+          }
+        }
+      }
+    },
+    "filter.vividCool" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid Cool"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビビッド(冷)"
+          }
+        }
+      }
+    },
+    "filter.vividWarm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid Warm"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビビッド(暖)"
+          }
+        }
+      }
+    },
+    "mode.adjust" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整"
+          }
+        }
+      }
+    },
+    "mode.crop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切り取り"
+          }
+        }
+      }
+    },
+    "mode.filters" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filters"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルタ"
+          }
+        }
+      }
+    },
+    "revert.confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revert to Original"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナルに戻す"
+          }
+        }
+      }
+    },
+    "revert.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revert to Original?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オリジナルに戻しますか？"
+          }
+        }
       }
     }
   },

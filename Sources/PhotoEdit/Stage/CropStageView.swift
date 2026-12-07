@@ -345,12 +345,11 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
             height: targetBoxH
         )
 
-        if baseSizeChanged {
+        if baseSizeChanged && !animated {
             scrollView.zoomScale = 1.0
             zoomContainerView.frame = CGRect(origin: .zero, size: baseFitSize)
             scrollView.contentSize = baseFitSize
         }
-        applyImageTransform()
 
         let minScale = max(
             targetBox.width / max(1, baseFitSize.width),
@@ -367,6 +366,12 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
         cropBoxFrame = targetBox
 
         let applyBlock = {
+            if baseSizeChanged && animated {
+                self.scrollView.zoomScale = 1.0
+                self.zoomContainerView.frame = CGRect(origin: .zero, size: self.baseFitSize)
+                self.scrollView.contentSize = self.baseFitSize
+            }
+            self.applyImageTransform()
             self.scrollView.zoomScale = targetZoom
             self.updateScrollInsets(for: targetBox)
             self.scrollView.contentOffset = targetOffset

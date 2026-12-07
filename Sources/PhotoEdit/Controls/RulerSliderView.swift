@@ -36,40 +36,44 @@ public struct RulerSliderView: View {
         CGFloat(tickCount) * tickSpacing
     }
 
+    private var activeTickIndex: Int {
+        let idx = Int(round((value - range.lowerBound) / max(0.1, tickStep)))
+        return min(tickCount, max(0, idx))
+    }
+
     public var body: some View {
         GeometryReader { proxy in
             let midX = proxy.size.width / 2
             let span = max(0.001, range.upperBound - range.lowerBound)
             let ratio = CGFloat((value - range.lowerBound) / span)
             let offsetX = midX - ratio * totalTicksWidth
+            let currentActive = activeTickIndex
 
             ZStack {
-                // Ticks
-                HStack(spacing: tickSpacing - 1.5) {
+                // Bottom-aligned ticks (active tick turns yellow & grows taller, previous shrinks smoothly)
+                HStack(alignment: .bottom, spacing: tickSpacing - 2.0) {
                     ForEach(0...tickCount, id: \.self) { index in
                         let tickVal = range.lowerBound + Double(index) * tickStep
                         let isZero = abs(tickVal) < 0.0001
                         let isMajor = !isZero && (index % 5 == 0)
+                        let isActive = (index == currentActive)
+
+                        let maxBarHeight: CGFloat = 28
+                        let targetHeight: CGFloat = isActive ? maxBarHeight : (isZero ? 18 : (isMajor ? 15 : 10))
+                        let scaleY = targetHeight / maxBarHeight
+                        let scaleX: CGFloat = isActive ? 1.0 : 0.65
+                        let barColor: Color = isActive
+                            ? .yellow
+                            : (isZero ? Color.white.opacity(0.85) : Color.white.opacity(isMajor ? 0.6 : 0.3))
 
                         Capsule()
-                            .fill(
-                                isZero
-                                    ? Color.yellow
-                                    : Color.white.opacity(isMajor ? 0.78 : 0.35)
-                            )
-                            .frame(
-                                width: isZero ? 2 : 1.5,
-                                height: isZero ? 20 : (isMajor ? 16 : 10)
-                            )
+                            .fill(barColor)
+                            .frame(width: 2.5, height: maxBarHeight)
+                            .scaleEffect(x: scaleX, y: scaleY, anchor: .bottom)
+                            .animation(isActive ? nil : .easeOut(duration: 0.42), value: isActive)
                     }
                 }
-                .position(x: offsetX + totalTicksWidth / 2, y: proxy.size.height / 2)
-
-                // Center Indicator
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: 2, height: max(12, proxy.size.height - 12))
-                    .shadow(color: .black.opacity(0.8), radius: 3)
+                .position(x: offsetX + totalTicksWidth / 2, y: proxy.size.height - 17)
             }
             .contentShape(Rectangle())
             .mask(

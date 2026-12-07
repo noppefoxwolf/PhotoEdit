@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 /// クロップおよび幾何変換の状態
-public struct CropGeometry: Equatable, Sendable {
+public struct CropGeometry: Equatable, Codable, Sendable {
     /// 元画像に対する正規化トリミング領域 (0.0 ... 1.0)
     public var normalizedRect: CGRect
     /// 傾き角度 (-45.0 ... +45.0)
@@ -56,7 +56,7 @@ public struct CropGeometry: Equatable, Sendable {
 }
 
 /// 非破壊の編集状態レシピ
-public struct PhotoEditState: Equatable, Sendable {
+public struct PhotoEditState: Equatable, Codable, Sendable {
     public var adjustments: [AdjustmentKind: Double]
     public var disabledAdjustments: Set<AdjustmentKind>
     public var filterPreset: FilterPreset
