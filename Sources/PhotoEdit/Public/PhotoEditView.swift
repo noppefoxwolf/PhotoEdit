@@ -307,6 +307,8 @@ public struct PhotoEditView: View {
                     baseImage: markupBaseImage ?? previewSourceImage ?? sourceImage,
                     initialDrawingData: store.state.markupDrawingData,
                     initialReferenceSize: store.state.markupReferenceSize,
+                    crop: store.state.crop,
+                    sourceImageSize: previewSourceImage?.size ?? sourceImage.size,
                     onComplete: { newDrawingData, newReferenceSize in
                         store.state.markupDrawingData = newDrawingData
                         store.state.markupReferenceSize = newReferenceSize
@@ -717,7 +719,7 @@ private final class PreviewRenderScheduler {
                             source: next.source,
                             state: next.state,
                             applyGeometryAndCrop: false,
-                            includeMarkup: false,
+                            includeMarkup: true,
                             maxDimension: nil,
                             usePreviewContext: true
                         )

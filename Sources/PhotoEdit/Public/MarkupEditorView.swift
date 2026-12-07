@@ -5,6 +5,8 @@ import UIKit
 /// PencilKit を使った独立したマークアップ編集画面
 public struct MarkupEditorView: View {
     private let baseImage: UIImage
+    private let crop: CropGeometry
+    private let sourceImageSize: CGSize
     @State private var drawingData: Data?
     @State private var referenceSize: CGSize?
     private let onComplete: (Data?, CGSize?) -> Void
@@ -14,10 +16,14 @@ public struct MarkupEditorView: View {
         baseImage: UIImage,
         initialDrawingData: Data?,
         initialReferenceSize: CGSize?,
+        crop: CropGeometry = .initial,
+        sourceImageSize: CGSize? = nil,
         onComplete: @escaping (Data?, CGSize?) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.baseImage = baseImage
+        self.crop = crop
+        self.sourceImageSize = sourceImageSize ?? baseImage.size
         self._drawingData = State(initialValue: initialDrawingData)
         self._referenceSize = State(initialValue: initialReferenceSize)
         self.onComplete = onComplete
@@ -36,6 +42,8 @@ public struct MarkupEditorView: View {
                         MarkupCanvasView(
                             drawingData: $drawingData,
                             referenceSize: $referenceSize,
+                            crop: crop,
+                            sourceImageSize: sourceImageSize,
                             isActive: true,
                             onCommit: {}
                         )
