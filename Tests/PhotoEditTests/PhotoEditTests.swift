@@ -13,6 +13,20 @@ import PencilKit
 @Suite("CropGeometry Tests")
 struct CropGeometryTests {
 
+    @Test("PhotoEditConfiguration のデフォルト値と解像度上限設定が保持される")
+    func configurationResolutionLimits() {
+        let defaultConfig = PhotoEditConfiguration()
+        #expect(defaultConfig.previewMaxDimension == 1400)
+        #expect(defaultConfig.exportMaxDimension == nil)
+
+        let customConfig = PhotoEditConfiguration(
+            previewMaxDimension: 1024,
+            exportMaxDimension: 4096
+        )
+        #expect(customConfig.previewMaxDimension == 1024)
+        #expect(customConfig.exportMaxDimension == 4096)
+    }
+
     @Test("PhotoEditState が Codable でエンコード・デコードしても完全に一致する")
     func photoEditStateCodableRoundTrip() throws {
         let original = PhotoEditState(
@@ -327,15 +341,15 @@ struct ImageRenderEngineTests {
         #expect(abs(Int(p100.r) - Int(p100.g)) <= 3 && abs(Int(p100.g) - Int(p100.b)) <= 3)
     }
 
-    @Test("PKDrawing が referenceSize 比率で正しくスケーリング合成される")
+    @Test("PKDrawing が referenceSize 比率と部分バウンディングボックスで正しくスケーリング合成される")
     func markupScalesFromReferenceSize() {
         let white = makeSolidImage(width: 400, height: 400, color: .white)
 
-        // referenceSize 100x100 の中央 (50, 50) に黒の太いストロークを配置
+        // referenceSize 100x100 の左上寄り (20, 20) に黒の太いストロークを配置（Y軸変換検証も兼ねる）
         let ink = PKInk(.pen, color: .black)
         let pts = [
-            PKStrokePoint(location: CGPoint(x: 40, y: 50), timeOffset: 0, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
-            PKStrokePoint(location: CGPoint(x: 60, y: 50), timeOffset: 0.1, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 15, y: 20), timeOffset: 0, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
+            PKStrokePoint(location: CGPoint(x: 25, y: 20), timeOffset: 0.1, size: CGSize(width: 12, height: 12), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2),
         ]
         let path = PKStrokePath(controlPoints: pts, creationDate: Date())
         let drawing = PKDrawing(strokes: [PKStroke(ink: ink, path: path)])
@@ -345,14 +359,16 @@ struct ImageRenderEngineTests {
         state.markupReferenceSize = CGSize(width: 100, height: 100)
 
         let rendered = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: true)!
-        // 400x400 の中央 (200, 200) に黒インクがスケーリング合成されていること
-        let center = sampleRGBA(from: rendered, x: 200, y: 200)
-        #expect(center.r < 40 && center.g < 40 && center.b < 40)
+        // 400x400 の (80, 80) に黒インクがスケーリング合成され、対角 (320, 320) は白のまま
+        let topLeftInk = sampleRGBA(from: rendered, x: 80, y: 80)
+        #expect(topLeftInk.r < 40 && topLeftInk.g < 40 && topLeftInk.b < 40)
+        let bottomRight = sampleRGBA(from: rendered, x: 320, y: 320)
+        #expect(bottomRight.r > 240 && bottomRight.g > 240 && bottomRight.b > 240)
 
         // includeMarkup: false では白のまま
         let withoutMarkup = ImageRenderEngine.shared.render(source: white, state: state, includeMarkup: false)!
-        let whiteCenter = sampleRGBA(from: withoutMarkup, x: 200, y: 200)
-        #expect(whiteCenter.r > 240 && whiteCenter.g > 240 && whiteCenter.b > 240)
+        let whiteSpot = sampleRGBA(from: withoutMarkup, x: 80, y: 80)
+        #expect(whiteSpot.r > 240 && whiteSpot.g > 240 && whiteSpot.b > 240)
     }
 
     @Test("90°回転＋クロップの書き出しサイズと maxDimension リサイズ・サムネイル生成")
@@ -373,6 +389,25 @@ struct ImageRenderEngineTests {
         let thumbs = ImageRenderEngine.shared.makeFilterThumbnails(from: source, size: 60)
         #expect(thumbs.count == FilterPreset.allCases.count)
         #expect(thumbs.allSatisfy { $0.thumbnail != nil })
+    }
+
+    @Test("makePreviewSource が長辺上限へ縮小し、元より小さい画像は拡大しない")
+    func previewSourceDownscalesWithoutUpscaling() {
+        let large = makeSolidImage(width: 600, height: 300, color: .systemGreen)
+        let proxy = ImageRenderEngine.shared.makePreviewSource(from: large, maxDimension: 200)
+        #expect(Int(round(proxy.size.width)) == 200)
+        #expect(Int(round(proxy.size.height)) == 100)
+        #expect(proxy.scale == 1.0)
+        #expect(proxy.imageOrientation == .up)
+
+        let small = makeSolidImage(width: 120, height: 80, color: .systemOrange)
+        let smallProxy = ImageRenderEngine.shared.makePreviewSource(from: small, maxDimension: 200)
+        #expect(Int(round(smallProxy.size.width)) == 120)
+        #expect(Int(round(smallProxy.size.height)) == 80)
+
+        // 無編集・向き正規化済み・リサイズ不要時は元画像をそのまま返すファストパス
+        let passthrough = ImageRenderEngine.shared.render(source: small, state: .initial)
+        #expect(passthrough === small)
     }
 }
 #endif

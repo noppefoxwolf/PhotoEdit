@@ -10,14 +10,19 @@ public struct PhotoEditView: View {
     private let onCancel: () -> Void
 
     @State private var store: PhotoEditStore
-    @State private var previewImage: UIImage
-    @State private var cropSourceImage: UIImage
+    @State private var previewSourceImage: UIImage?
+    @State private var previewImage: UIImage?
+    @State private var cropSourceImage: UIImage?
     @State private var filterThumbnails: [FilterThumbnailItem] = []
     @State private var isStraightening: Bool = false
     @State private var isPresentingMarkup: Bool = false
+    @State private var isPreparingMarkup: Bool = false
+    @State private var isExporting: Bool = false
     @State private var isShowingDiscardDialog: Bool = false
     @State private var isShowingRevertDialog: Bool = false
     @State private var markupBaseImage: UIImage?
+    @State private var renderScheduler = PreviewRenderScheduler(engine: .shared)
+    @State private var exportTask: Task<Void, Never>?
     private let initialStateSnapshot: PhotoEditState
 
     private let engine = ImageRenderEngine.shared
@@ -38,8 +43,22 @@ public struct PhotoEditView: View {
             initialState: initialState,
             initialMode: configuration.initialMode
         ))
-        self._previewImage = State(initialValue: image)
-        self._cropSourceImage = State(initialValue: image)
+
+        let pixelW = image.cgImage.map { CGFloat($0.width) } ?? (image.size.width * image.scale)
+        let pixelH = image.cgImage.map { CGFloat($0.height) } ?? (image.size.height * image.scale)
+        let isAlreadyLightweight = image.imageOrientation == .up
+            && image.scale == 1.0
+            && (configuration.previewMaxDimension <= 0 || max(pixelW, pixelH) <= configuration.previewMaxDimension)
+
+        if isAlreadyLightweight {
+            self._previewSourceImage = State(initialValue: image)
+            self._previewImage = State(initialValue: initialState.isModified ? nil : image)
+            self._cropSourceImage = State(initialValue: initialState.isModified ? nil : image)
+        } else {
+            self._previewSourceImage = State(initialValue: nil)
+            self._previewImage = State(initialValue: nil)
+            self._cropSourceImage = State(initialValue: nil)
+        }
     }
 
     public var body: some View {
@@ -55,33 +74,43 @@ public struct PhotoEditView: View {
                 // 2. Main Media Stage
                 ZStack {
                     if store.activeMode == .crop {
-                        CropStageView(
-                            image: cropSourceImage,
-                            crop: Binding(
-                                get: { store.state.crop },
-                                set: { store.state.crop = $0 }
-                            ),
-                            isStraightening: isStraightening,
-                            onCommit: {
-                                store.commitHistory()
-                            }
-                        )
-                    } else {
-                        Image(uiImage: store.isShowingOriginal ? sourceImage : previewImage)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(16)
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { _ in
-                                        if !store.isShowingOriginal {
-                                            store.isShowingOriginal = true
-                                        }
-                                    }
-                                    .onEnded { _ in
-                                        store.isShowingOriginal = false
-                                    }
+                        if let cropSourceImage {
+                            CropStageView(
+                                image: cropSourceImage,
+                                crop: Binding(
+                                    get: { store.state.crop },
+                                    set: { store.state.crop = $0 }
+                                ),
+                                isStraightening: isStraightening,
+                                onCommit: {
+                                    store.commitHistory()
+                                }
                             )
+                        } else {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                    } else {
+                        if let displayImage = store.isShowingOriginal ? (previewSourceImage ?? previewImage) : previewImage {
+                            Image(uiImage: displayImage)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(16)
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onChanged { _ in
+                                            if !store.isShowingOriginal {
+                                                store.isShowingOriginal = true
+                                            }
+                                        }
+                                        .onEnded { _ in
+                                            store.isShowingOriginal = false
+                                        }
+                                )
+                        } else {
+                            ProgressView()
+                                .tint(.white)
+                        }
                     }
 
                     // Original / Angle Live Badges
@@ -127,6 +156,19 @@ public struct PhotoEditView: View {
                     )
                 )
             }
+            .overlay {
+                if isExporting {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(.white)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .disabled(isExporting)
             .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -136,10 +178,12 @@ public struct PhotoEditView: View {
                         Button(role: .cancel) {
                             handleCancelTap()
                         }
+                        .disabled(isExporting)
                     } else {
                         Button(String(localized: "action.cancel", bundle: .module), role: .cancel) {
                             handleCancelTap()
                         }
+                        .disabled(isExporting)
                     }
                 }
 
@@ -155,7 +199,7 @@ public struct PhotoEditView: View {
                     } label: {
                         Label(String(localized: "action.undo", bundle: .module), systemImage: "arrow.uturn.backward")
                     }
-                    .disabled(!store.canUndo)
+                    .disabled(!store.canUndo || isExporting)
 
                     Button {
                         store.redo()
@@ -163,24 +207,18 @@ public struct PhotoEditView: View {
                     } label: {
                         Label(String(localized: "action.redo", bundle: .module), systemImage: "arrow.uturn.forward")
                     }
-                    .disabled(!store.canRedo)
+                    .disabled(!store.canRedo || isExporting)
                 }
 
                 // マークアップ（独立グループ）
                 if configuration.showsMarkup {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            markupBaseImage = engine.render(
-                                source: sourceImage,
-                                state: store.state,
-                                applyGeometryAndCrop: true,
-                                includeMarkup: false,
-                                maxDimension: 1400
-                            ) ?? sourceImage
-                            isPresentingMarkup = true
+                            openMarkupEditor()
                         } label: {
                             Label(String(localized: "action.markup", bundle: .module), systemImage: "pencil.tip.crop.circle")
                         }
+                        .disabled(isExporting || isPreparingMarkup)
                     }
                 }
 
@@ -202,6 +240,7 @@ public struct PhotoEditView: View {
                             }
                             .buttonStyle(.glassProminent)
                             .tint(.red)
+                            .disabled(isExporting)
                         } else {
                             Button(role: .destructive) {
                                 isShowingRevertDialog = true
@@ -213,6 +252,7 @@ public struct PhotoEditView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(.red)
+                            .disabled(isExporting)
                         }
                     }
                 }
@@ -228,12 +268,14 @@ public struct PhotoEditView: View {
                             exportAndFinish()
                         }
                         .tint(.yellow)
+                        .disabled(isExporting)
                     } else {
                         Button(String(localized: "action.done", bundle: .module)) {
                             exportAndFinish()
                         }
                         .fontWeight(.semibold)
                         .tint(.yellow)
+                        .disabled(isExporting)
                     }
                 }
             }
@@ -262,7 +304,7 @@ public struct PhotoEditView: View {
             }
             .fullScreenCover(isPresented: $isPresentingMarkup) {
                 MarkupEditorView(
-                    baseImage: markupBaseImage ?? sourceImage,
+                    baseImage: markupBaseImage ?? previewSourceImage ?? sourceImage,
                     initialDrawingData: store.state.markupDrawingData,
                     initialReferenceSize: store.state.markupReferenceSize,
                     onComplete: { newDrawingData, newReferenceSize in
@@ -279,9 +321,13 @@ public struct PhotoEditView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear {
-            filterThumbnails = engine.makeFilterThumbnails(from: sourceImage)
-            refreshPreview()
+        .task {
+            await prepareInitialAssets()
+        }
+        .onDisappear {
+            renderScheduler.cancel()
+            exportTask?.cancel()
+            exportTask = nil
         }
     }
 
@@ -528,28 +574,73 @@ public struct PhotoEditView: View {
 
     // MARK: - Rendering
 
-    private func refreshPreview() {
-        let stateSnapshot = store.state
-        if store.activeMode == .crop {
-            if let rendered = engine.render(
-                source: sourceImage,
-                state: stateSnapshot,
-                applyGeometryAndCrop: false,
-                includeMarkup: false,
-                maxDimension: 1400
-            ) {
-                cropSourceImage = rendered
-            }
+    /// 初期プロキシ生成・初回プレビュー描画・フィルタサムネイル生成を非同期で実行
+    private func prepareInitialAssets() async {
+        let engine = self.engine
+        let source = self.sourceImage
+        let maxDim = self.configuration.previewMaxDimension
+
+        let proxy: UIImage
+        if let existing = previewSourceImage {
+            proxy = existing
         } else {
-            if let rendered = engine.render(
-                source: sourceImage,
-                state: stateSnapshot,
-                applyGeometryAndCrop: true,
-                includeMarkup: true,
-                maxDimension: 1400
-            ) {
+            let built = await Task.detached(priority: .userInitiated) {
+                engine.makePreviewSource(from: source, maxDimension: maxDim)
+            }.value
+            guard !Task.isCancelled else { return }
+            previewSourceImage = built
+            proxy = built
+        }
+
+        // 初回プレビューを最新状態で描画
+        refreshPreview()
+
+        // フィルタサムネイルは軽量プロキシからバックグラウンド生成
+        let thumbnails = await Task.detached(priority: .utility) {
+            engine.makeFilterThumbnails(from: proxy)
+        }.value
+        guard !Task.isCancelled else { return }
+        filterThumbnails = thumbnails
+    }
+
+    private func refreshPreview() {
+        guard let proxy = previewSourceImage else { return }
+        let request = PreviewRenderScheduler.Request(
+            source: proxy,
+            state: store.state,
+            mode: store.activeMode
+        )
+        renderScheduler.schedule(request) { mode, rendered in
+            if mode == .crop {
+                cropSourceImage = rendered
+            } else {
                 previewImage = rendered
             }
+        }
+    }
+
+    private func openMarkupEditor() {
+        guard !isPreparingMarkup else { return }
+        isPreparingMarkup = true
+        let engine = self.engine
+        let baseSource = previewSourceImage ?? sourceImage
+        let maxDim: CGFloat? = previewSourceImage == nil ? configuration.previewMaxDimension : nil
+        let stateSnapshot = store.state
+
+        Task {
+            let rendered = await Task.detached(priority: .userInitiated) {
+                engine.render(
+                    source: baseSource,
+                    state: stateSnapshot,
+                    applyGeometryAndCrop: true,
+                    includeMarkup: false,
+                    maxDimension: maxDim,
+                    usePreviewContext: true
+                )
+            }.value
+            isPreparingMarkup = false
+            markupBaseImage = rendered ?? baseSource
+            isPresentingMarkup = true
         }
     }
 
@@ -562,15 +653,98 @@ public struct PhotoEditView: View {
     }
 
     private func exportAndFinish() {
-        let finalImage = engine.render(
-            source: sourceImage,
-            state: store.state,
-            applyGeometryAndCrop: true,
-            includeMarkup: true,
-            maxDimension: nil
-        ) ?? sourceImage
+        guard !isExporting else { return }
+        isExporting = true
+        renderScheduler.cancel()
 
-        onComplete(PhotoEditResult(image: finalImage, state: store.state))
+        let engine = self.engine
+        let source = self.sourceImage
+        let stateSnapshot = self.store.state
+        let exportMaxDim = self.configuration.exportMaxDimension
+
+        exportTask = Task {
+            let finalImage = await Task.detached(priority: .userInitiated) {
+                engine.render(
+                    source: source,
+                    state: stateSnapshot,
+                    applyGeometryAndCrop: true,
+                    includeMarkup: true,
+                    maxDimension: exportMaxDim,
+                    usePreviewContext: false
+                ) ?? source
+            }.value
+
+            guard !Task.isCancelled else { return }
+            isExporting = false
+            onComplete(PhotoEditResult(image: finalImage, state: stateSnapshot))
+        }
+    }
+}
+
+// MARK: - Latest-Wins Single-Flight Preview Render Scheduler
+
+/// 連続するスライダー操作時に中間フレームを間引き、常に最新状態だけをバックグラウンドでレンダリングするスケジューラ
+@MainActor
+private final class PreviewRenderScheduler {
+    struct Request: Sendable {
+        let source: UIImage
+        let state: PhotoEditState
+        let mode: PhotoEditMode
+    }
+
+    private let engine: ImageRenderEngine
+    private var pending: Request?
+    private var activeTask: Task<Void, Never>?
+
+    nonisolated init(engine: ImageRenderEngine) {
+        self.engine = engine
+    }
+
+    func schedule(_ request: Request, onRendered: @escaping @MainActor (PhotoEditMode, UIImage) -> Void) {
+        pending = request
+        guard activeTask == nil else { return }
+
+        activeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.activeTask = nil }
+
+            while let next = self.pending {
+                self.pending = nil
+                let engine = self.engine
+                let rendered: UIImage? = await Task.detached(priority: .userInitiated) {
+                    if next.mode == .crop {
+                        return engine.render(
+                            source: next.source,
+                            state: next.state,
+                            applyGeometryAndCrop: false,
+                            includeMarkup: false,
+                            maxDimension: nil,
+                            usePreviewContext: true
+                        )
+                    } else {
+                        return engine.render(
+                            source: next.source,
+                            state: next.state,
+                            applyGeometryAndCrop: true,
+                            includeMarkup: true,
+                            maxDimension: nil,
+                            usePreviewContext: true
+                        )
+                    }
+                }.value
+
+                if Task.isCancelled { break }
+                if let rendered {
+                    onRendered(next.mode, rendered)
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        pending = nil
+        activeTask?.cancel()
+        activeTask = nil
     }
 }
 #endif
