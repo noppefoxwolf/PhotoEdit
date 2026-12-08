@@ -143,6 +143,8 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
     var onCropChanged: ((CropGeometry) -> Void)?
     var onCropCommitted: ((CropGeometry) -> Void)?
 
+    /// クロップ中心（ステージ中央）を基準に回転・反転アニメーションを行うコンテナ
+    private let stageTransformView = UIView()
     private let scrollView = UIScrollView()
     /// UIScrollView がズーム対象にする専用コンテナ（transform は一切触らない）
     private let zoomContainerView = UIView()
@@ -179,6 +181,13 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
         case top, bottom, left, right
     }
 
+    private enum CropTransition {
+        case standard
+        case flipHorizontal
+        case rotate90CCW
+        case rotate90CW
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         setup()
@@ -204,7 +213,11 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
         scrollView.clipsToBounds = false
         scrollView.minimumZoomScale = 1.0
         scrollView.maximumZoomScale = 6.0
-        addSubview(scrollView)
+
+        stageTransformView.backgroundColor = .clear
+        stageTransformView.clipsToBounds = false
+        addSubview(stageTransformView)
+        stageTransformView.addSubview(scrollView)
 
         zoomContainerView.backgroundColor = .clear
         zoomContainerView.clipsToBounds = true
@@ -261,7 +274,8 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
 
         let needsRelayout = sizeChanged || (prevCrop != crop && !isUpdatingFromScroll && activeHandle == nil)
         if needsRelayout && bounds.width > 0 && bounds.height > 0 {
-            layoutAndFitCrop(animated: !sizeChanged && baseFitSize != .zero)
+            let transition: CropTransition = sizeChanged ? .standard : detectTransition(from: prevCrop, to: crop)
+            layoutAndFitCrop(animated: !sizeChanged && baseFitSize != .zero, transition: transition)
         } else {
             applyImageTransform()
         }
@@ -269,11 +283,39 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        scrollView.frame = bounds
+        stageTransformView.bounds = bounds
+        stageTransformView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        scrollView.frame = stageTransformView.bounds
         if bounds.size != lastBoundsSize && bounds.width > 0 && bounds.height > 0 {
             lastBoundsSize = bounds.size
             layoutAndFitCrop(animated: false)
         }
+    }
+
+    private func detectTransition(from prev: CropGeometry, to next: CropGeometry) -> CropTransition {
+        if isApproximatelyEqual(prev.flippedHorizontally(), next) {
+            return .flipHorizontal
+        }
+        if isApproximatelyEqual(prev.rotated90CounterClockwise(), next) {
+            return .rotate90CCW
+        }
+        if isApproximatelyEqual(next.rotated90CounterClockwise(), prev) {
+            return .rotate90CW
+        }
+        return .standard
+    }
+
+    private func isApproximatelyEqual(_ lhs: CropGeometry, _ rhs: CropGeometry) -> Bool {
+        let eps: CGFloat = 0.001
+        return lhs.rotationQuarterTurns == rhs.rotationQuarterTurns
+            && lhs.isFlippedHorizontally == rhs.isFlippedHorizontally
+            && lhs.aspectRatio == rhs.aspectRatio
+            && lhs.aspectOrientation == rhs.aspectOrientation
+            && abs(lhs.straightenDegrees - rhs.straightenDegrees) < 0.001
+            && abs(lhs.normalizedRect.origin.x - rhs.normalizedRect.origin.x) < eps
+            && abs(lhs.normalizedRect.origin.y - rhs.normalizedRect.origin.y) < eps
+            && abs(lhs.normalizedRect.size.width - rhs.normalizedRect.size.width) < eps
+            && abs(lhs.normalizedRect.size.height - rhs.normalizedRect.size.height) < eps
     }
 
     // MARK: - Effective Size & Transform (Matches ImageRenderEngine exactly)
@@ -319,10 +361,14 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
 
     // MARK: - Layout & Auto-fit
 
-    private func layoutAndFitCrop(animated: Bool) {
+    private func layoutAndFitCrop(animated: Bool, transition: CropTransition = .standard) {
         let effSize = effectiveImageSize
         guard bounds.width > 0, bounds.height > 0, effSize.width > 0, effSize.height > 0 else { return }
 
+        autoFitWorkItem?.cancel()
+        autoFitWorkItem = nil
+
+        let oldBox = cropBoxFrame
         let availW = max(80, bounds.width - stagePadding * 2)
         let availH = max(80, bounds.height - stagePadding * 2)
 
@@ -345,17 +391,10 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
             height: targetBoxH
         )
 
-        if baseSizeChanged && !animated {
-            scrollView.zoomScale = 1.0
-            zoomContainerView.frame = CGRect(origin: .zero, size: baseFitSize)
-            scrollView.contentSize = baseFitSize
-        }
-
         let minScale = max(
             targetBox.width / max(1, baseFitSize.width),
             targetBox.height / max(1, baseFitSize.height)
         )
-        scrollView.minimumZoomScale = minScale
 
         let targetOffset = CGPoint(
             x: r.origin.x * baseFitSize.width * targetZoom - targetBox.minX,
@@ -365,12 +404,79 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
         let duration: TimeInterval = animated ? 0.34 : 0
         cropBoxFrame = targetBox
 
+        if animated && transition != .standard && !oldBox.isEmpty {
+            let undoTransform: CGAffineTransform
+            switch transition {
+            case .flipHorizontal:
+                undoTransform = CGAffineTransform(scaleX: -1, y: 1)
+            case .rotate90CCW:
+                let scaleFactor = oldBox.width / max(1, targetBox.height)
+                undoTransform = CGAffineTransform(rotationAngle: .pi / 2)
+                    .scaledBy(x: scaleFactor, y: scaleFactor)
+            case .rotate90CW:
+                let scaleFactor = oldBox.width / max(1, targetBox.height)
+                undoTransform = CGAffineTransform(rotationAngle: -.pi / 2)
+                    .scaledBy(x: scaleFactor, y: scaleFactor)
+            case .standard:
+                undoTransform = .identity
+            }
+
+            let centerShift = CGAffineTransform(
+                translationX: oldBox.midX - targetBox.midX,
+                y: oldBox.midY - targetBox.midY
+            )
+            let currentStageTransform = stageTransformView.layer.presentation()?.affineTransform()
+                ?? stageTransformView.transform
+
+            UIView.performWithoutAnimation {
+                self.scrollView.zoomScale = 1.0
+                self.zoomContainerView.frame = CGRect(origin: .zero, size: self.baseFitSize)
+                self.scrollView.contentSize = self.baseFitSize
+                self.applyImageTransform()
+                self.scrollView.minimumZoomScale = minScale
+                self.scrollView.zoomScale = targetZoom
+                self.updateScrollInsets(for: targetBox)
+                self.scrollView.contentOffset = targetOffset
+                self.stageTransformView.layer.removeAllAnimations()
+                self.stageTransformView.transform = undoTransform
+                    .concatenating(centerShift)
+                    .concatenating(currentStageTransform)
+                if transition == .flipHorizontal && oldBox == targetBox {
+                    self.cropChromeView.frame = targetBox
+                    self.cropChromeView.layoutIfNeeded()
+                    self.layoutDimViews(around: targetBox)
+                }
+            }
+
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                usingSpringWithDamping: 0.9,
+                initialSpringVelocity: 0.2,
+                options: [.allowUserInteraction, .beginFromCurrentState]
+            ) {
+                self.stageTransformView.transform = .identity
+                self.cropChromeView.frame = targetBox
+                self.cropChromeView.layoutIfNeeded()
+                self.layoutDimViews(around: targetBox)
+            }
+            return
+        }
+
+        if baseSizeChanged && !animated {
+            scrollView.zoomScale = 1.0
+            zoomContainerView.frame = CGRect(origin: .zero, size: baseFitSize)
+            scrollView.contentSize = baseFitSize
+        }
+        scrollView.minimumZoomScale = minScale
+
         let applyBlock = {
             if baseSizeChanged && animated {
                 self.scrollView.zoomScale = 1.0
                 self.zoomContainerView.frame = CGRect(origin: .zero, size: self.baseFitSize)
                 self.scrollView.contentSize = self.baseFitSize
             }
+            self.stageTransformView.transform = .identity
             self.applyImageTransform()
             self.scrollView.zoomScale = targetZoom
             self.updateScrollInsets(for: targetBox)

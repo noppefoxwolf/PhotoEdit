@@ -46,6 +46,50 @@ public struct CropGeometry: Equatable, Codable, Sendable {
         return originalSize
     }
 
+    /// 現在のクロップ領域の中心を保ったまま反時計回りに90°回転した幾何状態を返す
+    public func rotated90CounterClockwise() -> CropGeometry {
+        var next = self
+        // 描画パイプラインでは R90 -> Flip -> Straighten の順に適用されるため、
+        // 反転中は画面上の反時計回り90°回転 (Q * F = F * Q^-1) に合わせて quarterTurns を -1 (+3) する
+        let delta = isFlippedHorizontally ? 3 : 1
+        next.rotationQuarterTurns = ((((rotationQuarterTurns % 4) + 4) % 4) + delta) % 4
+
+        // 正規化クロップ領域 [0, 1]^2 を反時計回り90° (u, v) -> (v, 1 - u) に変換
+        let r = normalizedRect
+        let newW = min(1.0, max(0.0, r.size.height))
+        let newH = min(1.0, max(0.0, r.size.width))
+        let newX = min(1.0 - newW, max(0.0, r.origin.y))
+        let newY = min(1.0 - newH, max(0.0, 1.0 - r.maxX))
+        next.normalizedRect = CGRect(x: newX, y: newY, width: newW, height: newH)
+
+        if aspectRatio.supportsOrientationToggle {
+            next.aspectOrientation = (aspectOrientation == .portrait) ? .landscape : .portrait
+        }
+        return next
+    }
+
+    /// 現在のクロップ領域の中心を保ったまま左右反転した幾何状態を返す
+    public func flippedHorizontally() -> CropGeometry {
+        var next = self
+        next.isFlippedHorizontally.toggle()
+
+        // 傾き R(theta) の後に左右反転 F を適用すると F * R(theta) = R(-theta) * F となるため角度を反転
+        if abs(straightenDegrees) > 0.0001 {
+            next.straightenDegrees = -straightenDegrees
+        } else {
+            next.straightenDegrees = 0
+        }
+
+        // 正規化クロップ領域 [0, 1]^2 を左右反転 (u, v) -> (1 - u, v) に変換
+        let r = normalizedRect
+        let newW = min(1.0, max(0.0, r.size.width))
+        let newH = min(1.0, max(0.0, r.size.height))
+        let newX = min(1.0 - newW, max(0.0, 1.0 - r.maxX))
+        let newY = min(1.0 - newH, max(0.0, r.origin.y))
+        next.normalizedRect = CGRect(x: newX, y: newY, width: newW, height: newH)
+        return next
+    }
+
     /// 傾き時に四隅に黒帯が出ない厳密な内接ズーム倍率
     public static func straightenZoomScale(degrees: Double, aspect: CGFloat) -> CGFloat {
         let rad = abs(degrees) * .pi / 180.0
