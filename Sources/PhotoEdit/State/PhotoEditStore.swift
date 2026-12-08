@@ -77,12 +77,12 @@ public final class PhotoEditStore {
     }
 
     public func rotate90CounterClockwise() {
-        state.crop.rotationQuarterTurns = (state.crop.rotationQuarterTurns + 1) % 4
+        state.crop = state.crop.rotated90CounterClockwise()
         commitHistory()
     }
 
     public func toggleFlipHorizontal() {
-        state.crop.isFlippedHorizontally.toggle()
+        state.crop = state.crop.flippedHorizontally()
         commitHistory()
     }
 

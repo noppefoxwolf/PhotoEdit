@@ -166,6 +166,75 @@ struct CropGeometryTests {
             }
         }
     }
+
+    @Test("CropGeometry の左右反転・90°回転がクロップ領域の中心基準で座標変換される")
+    func flipAndRotateAroundCropCenter() {
+        let initial = CropGeometry(
+            normalizedRect: CGRect(x: 0.1, y: 0.2, width: 0.4, height: 0.3),
+            straightenDegrees: 15.0,
+            rotationQuarterTurns: 0,
+            isFlippedHorizontally: false,
+            aspectRatio: .ratio3x4,
+            aspectOrientation: .portrait
+        )
+
+        // 左右反転: normalizedRect.origin.x = 1 - (0.1 + 0.4) = 0.5, straightenDegrees = -15.0
+        let flipped = initial.flippedHorizontally()
+        #expect(flipped.isFlippedHorizontally == true)
+        #expect(abs(flipped.straightenDegrees - (-15.0)) < 0.0001)
+        #expect(abs(flipped.normalizedRect.origin.x - 0.5) < 0.0001)
+        #expect(abs(flipped.normalizedRect.origin.y - 0.2) < 0.0001)
+        #expect(abs(flipped.normalizedRect.width - 0.4) < 0.0001)
+        #expect(abs(flipped.normalizedRect.height - 0.3) < 0.0001)
+
+        // 2回反転で元に戻る
+        let flippedTwice = flipped.flippedHorizontally()
+        #expect(flippedTwice.isFlippedHorizontally == false)
+        #expect(abs(flippedTwice.straightenDegrees - initial.straightenDegrees) < 0.0001)
+        #expect(abs(flippedTwice.normalizedRect.origin.x - initial.normalizedRect.origin.x) < 0.0001)
+        #expect(abs(flippedTwice.normalizedRect.origin.y - initial.normalizedRect.origin.y) < 0.0001)
+
+        // 反時計回り90°回転: (x, y, w, h) -> (y, 1 - x - w, h, w), aspectOrientation もトグル
+        let rotated = initial.rotated90CounterClockwise()
+        #expect(rotated.rotationQuarterTurns == 1)
+        #expect(abs(rotated.straightenDegrees - 15.0) < 0.0001)
+        #expect(abs(rotated.normalizedRect.origin.x - 0.2) < 0.0001)
+        #expect(abs(rotated.normalizedRect.origin.y - 0.5) < 0.0001)
+        #expect(abs(rotated.normalizedRect.width - 0.3) < 0.0001)
+        #expect(abs(rotated.normalizedRect.height - 0.4) < 0.0001)
+        #expect(rotated.aspectOrientation == .landscape)
+
+        // 4回回転で元に戻る
+        var cycled = initial
+        for _ in 0..<4 {
+            cycled = cycled.rotated90CounterClockwise()
+        }
+        #expect(cycled.rotationQuarterTurns == initial.rotationQuarterTurns)
+        #expect(cycled.aspectOrientation == initial.aspectOrientation)
+        #expect(abs(cycled.normalizedRect.origin.x - initial.normalizedRect.origin.x) < 0.0001)
+        #expect(abs(cycled.normalizedRect.origin.y - initial.normalizedRect.origin.y) < 0.0001)
+        #expect(abs(cycled.normalizedRect.width - initial.normalizedRect.width) < 0.0001)
+        #expect(abs(cycled.normalizedRect.height - initial.normalizedRect.height) < 0.0001)
+
+        // 反転中の反時計回り90°回転は quarterTurns が -1 (+3) になり、クロップキャンバス上で正確に90°CCW回転する
+        let sourceSize = CGSize(width: 800, height: 500)
+        let flippedCanvas = CGSize(
+            width: flipped.normalizedRect.width * flipped.effectiveSize(for: sourceSize).width,
+            height: flipped.normalizedRect.height * flipped.effectiveSize(for: sourceSize).height
+        )
+        let flippedThenRotated = flipped.rotated90CounterClockwise()
+        #expect(flippedThenRotated.rotationQuarterTurns == 3)
+        let rotCanvas = CGSize(width: flippedCanvas.height, height: flippedCanvas.width)
+
+        let tBefore = flipped.markupTransform(from: sourceSize, toCanvasSize: flippedCanvas)
+        let tAfter = flippedThenRotated.markupTransform(from: sourceSize, toCanvasSize: rotCanvas)
+        let sample = CGPoint(x: 240, y: 180)
+        let pBefore = sample.applying(tBefore)
+        let pAfter = sample.applying(tAfter)
+        // クロップキャンバス座標 (u, v) が反時計回り90°回転 (v, W - u) に一致する
+        #expect(abs(pAfter.x - pBefore.y) < 0.001)
+        #expect(abs(pAfter.y - (flippedCanvas.width - pBefore.x)) < 0.001)
+    }
 }
 
 // MARK: - 2. PhotoEditStore Tests
@@ -241,6 +310,34 @@ struct PhotoEditStoreTests {
         // originalAspectRatio <= 0 のフォールバック
         store.applyAspectRatio(.square, orientation: .portrait, originalAspectRatio: 0)
         #expect(store.state.crop.normalizedRect == CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    @Test("クロップ中の Flip・90°回転で normalizedRect がクロップ中心基準に追従し Undo/Redo できる")
+    func flipAndRotatePreserveCroppedRegionWithUndoRedo() {
+        let initialCrop = CropGeometry(
+            normalizedRect: CGRect(x: 0.0, y: 0.1, width: 0.4, height: 0.5),
+            straightenDegrees: 10
+        )
+        let store = PhotoEditStore(initialState: PhotoEditState(crop: initialCrop))
+
+        store.toggleFlipHorizontal()
+        #expect(store.state.crop.isFlippedHorizontally == true)
+        #expect(abs(store.state.crop.normalizedRect.origin.x - 0.6) < 0.0001)
+        #expect(abs(store.state.crop.straightenDegrees - (-10)) < 0.0001)
+
+        store.rotate90CounterClockwise()
+        #expect(store.state.crop.rotationQuarterTurns == 3)
+        #expect(abs(store.state.crop.normalizedRect.origin.x - 0.1) < 0.0001)
+        #expect(abs(store.state.crop.normalizedRect.origin.y - 0.0) < 0.0001)
+        #expect(abs(store.state.crop.normalizedRect.width - 0.5) < 0.0001)
+        #expect(abs(store.state.crop.normalizedRect.height - 0.4) < 0.0001)
+
+        store.undo()
+        #expect(store.state.crop.rotationQuarterTurns == 0)
+        #expect(abs(store.state.crop.normalizedRect.origin.x - 0.6) < 0.0001)
+
+        store.undo()
+        #expect(store.state.crop == initialCrop)
     }
 }
 
@@ -502,6 +599,45 @@ struct ImageRenderEngineTests {
         // 200x200 のクロップ結果の中央 (100, 100) に黒インクが一致すること
         let center = sampleRGBA(from: rendered, x: 100, y: 100)
         #expect(center.r < 40 && center.g < 40 && center.b < 40)
+    }
+
+    @Test("クロップ領域に対して左右反転・90°回転しても同じクロップ内容がその場で反転・回転する")
+    func flipAndRotateKeepCroppedContentCentered() {
+        // 左上=赤、右上=緑、左下=青、右下=黄 の 200x200 画像
+        let source = makeFourQuadrantImage(size: 200)
+
+        // 上半分の中央寄り（左が赤・右が緑を含む領域）をオフセンターでクロップ: x=0.25...0.75, y=0...0.5
+        // さらに少し左にずらして x=0.2...0.7, y=0...0.4 (100x80) にし、中心が画像中心からズレた状態を作る
+        let baseCrop = CropGeometry(normalizedRect: CGRect(x: 0.2, y: 0.0, width: 0.5, height: 0.4))
+        var baseState = PhotoEditState.initial
+        baseState.crop = baseCrop
+        let baseImg = ImageRenderEngine.shared.render(source: source, state: baseState)!
+        // 元のクロップ画像: 左側 (x=10) は赤、右側 (x=90) は緑
+        let baseLeft = sampleRGBA(from: baseImg, x: 10, y: 40)
+        let baseRight = sampleRGBA(from: baseImg, x: 90, y: 40)
+        #expect(baseLeft.r > 200 && baseLeft.g < 40)
+        #expect(baseRight.g > 200 && baseRight.r < 40)
+
+        // 左右反転: 同じクロップ内容が左右反転し、左が緑・右が赤になる
+        var flipState = PhotoEditState.initial
+        flipState.crop = baseCrop.flippedHorizontally()
+        let flipImg = ImageRenderEngine.shared.render(source: source, state: flipState)!
+        let flipLeft = sampleRGBA(from: flipImg, x: 10, y: 40)
+        let flipRight = sampleRGBA(from: flipImg, x: 90, y: 40)
+        #expect(flipLeft.g > 200 && flipLeft.r < 40)
+        #expect(flipRight.r > 200 && flipRight.g < 40)
+
+        // 反転状態からさらに反時計回り90°回転:
+        // 反転画像(左=緑, 右=赤)を90°CCW回転 -> 上側(y=10)が赤、下側(y=90)が緑になる（サイズは 80x100）
+        var rotState = PhotoEditState.initial
+        rotState.crop = flipState.crop.rotated90CounterClockwise()
+        let rotImg = ImageRenderEngine.shared.render(source: source, state: rotState)!
+        #expect(Int(round(rotImg.size.width)) == 80)
+        #expect(Int(round(rotImg.size.height)) == 100)
+        let rotTop = sampleRGBA(from: rotImg, x: 40, y: 10)
+        let rotBottom = sampleRGBA(from: rotImg, x: 40, y: 90)
+        #expect(rotTop.r > 200 && rotTop.g < 40)
+        #expect(rotBottom.g > 200 && rotBottom.r < 40)
     }
 }
 #endif
