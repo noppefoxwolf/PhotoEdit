@@ -79,6 +79,52 @@ struct CropGeometryTests {
         let tall = CropGeometry.straightenZoomScale(degrees: 15, aspect: 9.0 / 16.0)
         #expect(abs(wide - tall) < 0.0001)
         #expect(wide > 1.0)
+
+        // normalizedRect 付き: フル画像は従来値と完全一致
+        let full = CropGeometry.straightenZoomScale(
+            degrees: 15,
+            aspect: 16.0 / 9.0,
+            normalizedRect: CGRect(x: 0, y: 0, width: 1, height: 1)
+        )
+        #expect(abs(full - wide) < 0.0001)
+
+        // 中央の小さいクロップは周囲に十分な余白があるため拡大不要 (1.0)
+        let centeredSmall = CropGeometry.straightenZoomScale(
+            degrees: 15,
+            aspect: 1.0,
+            normalizedRect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        )
+        #expect(abs(centeredSmall - 1.0) < 0.0001)
+
+        // 端に寄ったクロップは四隅に黒帯が出ない倍率 (> 1.0) になる
+        let cornerCrop = CropGeometry.straightenZoomScale(
+            degrees: 45,
+            aspect: 1.0,
+            normalizedRect: CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
+        )
+        #expect(abs(cornerCrop - sqrt(2.0)) < 0.001)
+    }
+
+    @Test("オフセンタークロップ状態で角度調節してもクロップ中心が不動点になる")
+    func straightenPivotsAroundCropCenter() {
+        let sourceSize = CGSize(width: 400, height: 300)
+        let canvasSize = CGSize(width: 200, height: 150)
+        let rect = CGRect(x: 0.1, y: 0.15, width: 0.4, height: 0.4)
+        let cropCenterInSource = CGPoint(
+            x: rect.midX * sourceSize.width,
+            y: rect.midY * sourceSize.height
+        )
+
+        for degrees in [-30.0, -12.5, 0.0, 18.0, 42.0] {
+            let crop = CropGeometry(
+                normalizedRect: rect,
+                straightenDegrees: degrees
+            )
+            let t = crop.markupTransform(from: sourceSize, toCanvasSize: canvasSize)
+            let mapped = cropCenterInSource.applying(t)
+            #expect(abs(mapped.x - canvasSize.width / 2) < 0.001)
+            #expect(abs(mapped.y - canvasSize.height / 2) < 0.001)
+        }
     }
 
     @Test("CropGeometry.markupTransform が回転・反転・傾き・クロップで正確な座標変換と逆変換ラウンドトリップを行う")
@@ -435,6 +481,37 @@ struct ImageRenderEngineTests {
         let br = sampleRGBA(from: output, x: 197, y: 197)
         #expect(tl.r > 230 && tl.g > 230 && tl.b > 230)
         #expect(br.r > 230 && br.g > 230 && br.b > 230)
+
+        // 端に寄ったオフセンタークロップ + 傾きでも四隅に黒帯が出ない
+        var croppedState = PhotoEditState.initial
+        croppedState.crop.normalizedRect = CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)
+        croppedState.crop.straightenDegrees = 25
+        let croppedOut = ImageRenderEngine.shared.render(source: source, state: croppedState)!
+        let cTL = sampleRGBA(from: croppedOut, x: 2, y: 2)
+        let cBR = sampleRGBA(from: croppedOut, x: 97, y: 97)
+        #expect(cTL.r > 230 && cTL.g > 230 && cTL.b > 230)
+        #expect(cBR.r > 230 && cBR.g > 230 && cBR.b > 230)
+    }
+
+    @Test("オフセンタークロップ状態で傾けてもクロップ中心のピクセルが中心に留まる")
+    func straightenInCroppedRegionKeepsCenterPixel() {
+        // 白背景に、オフセンタークロップ (x: 0.1...0.5, y: 0.1...0.5 -> 中心 (60, 60)) の中心に赤い円を描く
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let source = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 200), format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            UIColor.red.setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 52, y: 52, width: 16, height: 16))
+        }
+
+        var state = PhotoEditState.initial
+        state.crop.normalizedRect = CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0.4) // 80x80
+        state.crop.straightenDegrees = 25
+
+        let output = ImageRenderEngine.shared.render(source: source, state: state)!
+        let center = sampleRGBA(from: output, x: 40, y: 40)
+        #expect(center.r > 200 && center.g < 40 && center.b < 40)
     }
 
     @Test("調整の有効/無効とフィルタ強度 0% / 100% が正しく反映される")

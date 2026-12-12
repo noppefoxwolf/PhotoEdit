@@ -464,17 +464,20 @@ public final class ImageRenderEngine: @unchecked Sendable {
             image = image.transformed(by: t)
         }
 
-        // 3. Straighten (around center with inscribed zoom to prevent black corners)
+        // 3. Straighten (around crop center with inscribed zoom to prevent black corners)
         if abs(crop.straightenDegrees) > 0.001 {
             let rad = CGFloat(-crop.straightenDegrees * .pi / 180.0)
             let zoom = CropGeometry.straightenZoomScale(
                 degrees: crop.straightenDegrees,
-                aspect: extent.width / max(1, extent.height)
+                aspect: extent.width / max(1, extent.height),
+                normalizedRect: crop.normalizedRect
             )
-            let t = CGAffineTransform(translationX: cx, y: cy)
+            let pivotX = extent.origin.x + crop.normalizedRect.midX * extent.width
+            let pivotY = extent.origin.y + (1.0 - crop.normalizedRect.midY) * extent.height
+            let t = CGAffineTransform(translationX: pivotX, y: pivotY)
                 .rotated(by: rad)
                 .scaledBy(x: zoom, y: zoom)
-                .translatedBy(x: -cx, y: -cy)
+                .translatedBy(x: -pivotX, y: -pivotY)
             image = image.transformed(by: t).cropped(to: extent)
         }
 
