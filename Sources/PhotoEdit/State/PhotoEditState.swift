@@ -98,6 +98,35 @@ public struct CropGeometry: Equatable, Codable, Sendable {
         return CGFloat(cos(rad)) + CGFloat(sin(rad)) * k
     }
 
+    /// クロップ領域の中心を基準に傾けた際、クロップ四隅に黒帯が出ない最小の内接ズーム倍率
+    public static func straightenZoomScale(
+        degrees: Double,
+        aspect: CGFloat,
+        normalizedRect: CGRect
+    ) -> CGFloat {
+        let rad = abs(degrees) * .pi / 180.0
+        guard rad > 0.0001, aspect > 0 else { return 1.0 }
+
+        let w = aspect
+        let h: CGFloat = 1.0
+        let cx = normalizedRect.midX * w
+        let cy = normalizedRect.midY * h
+        let hw = max(0, normalizedRect.width * w * 0.5)
+        let hh = max(0, normalizedRect.height * h * 0.5)
+
+        let marginX = min(cx, w - cx)
+        let marginY = min(cy, h - cy)
+        guard marginX > 0.0001, marginY > 0.0001 else {
+            return straightenZoomScale(degrees: degrees, aspect: aspect)
+        }
+
+        let cosA = CGFloat(cos(rad))
+        let sinA = CGFloat(sin(rad))
+        let needX = hw * cosA + hh * sinA
+        let needY = hw * sinA + hh * cosA
+        return max(1.0, needX / marginX, needY / marginY)
+    }
+
     /// 元画像座標系（UIKit 左上原点・未回転・未クロップ）から、現在の幾何変換・クロップ適用後の
     /// マークアップキャンバス座標系（UIKit 左上原点）へのアフィン変換行列。
     /// 保存時はこの行列の `.inverted()` を掛けて元画像座標系へ戻す。
@@ -119,20 +148,25 @@ public struct CropGeometry: Equatable, Codable, Sendable {
             ? CGAffineTransform(scaleX: -1, y: 1)
             : .identity
 
+        let tCenterOut = CGAffineTransform(translationX: effSize.width / 2, y: effSize.height / 2)
+
         let tStraighten: CGAffineTransform
         if abs(straightenDegrees) > 0.001 {
             let angle = CGFloat(straightenDegrees * .pi / 180.0)
             let zoom = Self.straightenZoomScale(
                 degrees: straightenDegrees,
-                aspect: effSize.width / max(1, effSize.height)
+                aspect: effSize.width / max(1, effSize.height),
+                normalizedRect: normalizedRect
             )
-            tStraighten = CGAffineTransform(rotationAngle: angle)
+            let pivotX = normalizedRect.midX * effSize.width
+            let pivotY = normalizedRect.midY * effSize.height
+            tStraighten = CGAffineTransform(translationX: -pivotX, y: -pivotY)
+                .concatenating(CGAffineTransform(rotationAngle: angle))
                 .concatenating(CGAffineTransform(scaleX: zoom, y: zoom))
+                .concatenating(CGAffineTransform(translationX: pivotX, y: pivotY))
         } else {
             tStraighten = .identity
         }
-
-        let tCenterOut = CGAffineTransform(translationX: effSize.width / 2, y: effSize.height / 2)
 
         let cropX = normalizedRect.origin.x * effSize.width
         let cropY = normalizedRect.origin.y * effSize.height
@@ -144,8 +178,8 @@ public struct CropGeometry: Equatable, Codable, Sendable {
         return tCenterIn
             .concatenating(tRotate90)
             .concatenating(tFlip)
-            .concatenating(tStraighten)
             .concatenating(tCenterOut)
+            .concatenating(tStraighten)
             .concatenating(tCropShift)
             .concatenating(tToCanvas)
     }
