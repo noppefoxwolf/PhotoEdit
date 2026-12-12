@@ -7,7 +7,7 @@ import Observation
 public final class PhotoEditStore {
     public var state: PhotoEditState
     public var activeMode: PhotoEditMode
-    public var selectedAdjustment: AdjustmentKind = .exposure
+    public var selectedAdjustment: AdjustmentKind = .auto
     public var isAspectPanelOpen: Bool = false
     public var isShowingOriginal: Bool = false
 
