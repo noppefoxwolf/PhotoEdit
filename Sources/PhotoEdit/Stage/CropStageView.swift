@@ -341,20 +341,24 @@ public final class CropContainerView: UIView, UIScrollViewDelegate {
         let effectiveAspect = baseFitSize.width / max(1, baseFitSize.height)
         let straightenZoom = CropGeometry.straightenZoomScale(
             degrees: currentCrop.straightenDegrees,
-            aspect: effectiveAspect
+            aspect: effectiveAspect,
+            normalizedRect: currentCrop.normalizedRect
         )
 
         // 適用順序（ImageRenderEngine と完全一致）:
-        // 1. 90°反時計回り回転 -> 2. 有効座標系で左右反転 -> 3. 傾き回転 + 内接ズーム
-        // CGAffineTransform の適用は右から左（後置）で合成
+        // 1. 90°反時計回り回転 -> 2. 有効座標系で左右反転 -> 3. クロップ中心基準の傾き回転 + 内接ズーム
         let flipX: CGFloat = currentCrop.isFlippedHorizontally ? -1 : 1
         let quarterAngle = CGFloat(-turns) * (.pi / 2) // UIKit はY軸下向きのため反時計回りは負角
         let straightenAngle = CGFloat(currentCrop.straightenDegrees * .pi / 180.0)
+        let pivotOffsetX = (currentCrop.normalizedRect.midX - 0.5) * baseFitSize.width
+        let pivotOffsetY = (currentCrop.normalizedRect.midY - 0.5) * baseFitSize.height
 
         let tRotate90 = CGAffineTransform(rotationAngle: quarterAngle)
         let tFlip = CGAffineTransform(scaleX: flipX, y: 1)
-        let tStraighten = CGAffineTransform(rotationAngle: straightenAngle)
-            .scaledBy(x: straightenZoom, y: straightenZoom)
+        let tStraighten = CGAffineTransform(translationX: -pivotOffsetX, y: -pivotOffsetY)
+            .concatenating(CGAffineTransform(rotationAngle: straightenAngle))
+            .concatenating(CGAffineTransform(scaleX: straightenZoom, y: straightenZoom))
+            .concatenating(CGAffineTransform(translationX: pivotOffsetX, y: pivotOffsetY))
 
         imageView.transform = tRotate90.concatenating(tFlip).concatenating(tStraighten)
     }
